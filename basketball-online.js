@@ -151,6 +151,5 @@ export function createOnlineRooms({ input, player, opponent, ball, onChange }) {
     clearInputEdges() { sentTaps = 0; sentUp = false },
     leave() { send({ type: "leave" }); disconnect() },
     rematch() { rematchReady = true; send({ type: "rematch" }); notify("finished") },
-    get code() { return membership?.code ?? "" },
   }
 }

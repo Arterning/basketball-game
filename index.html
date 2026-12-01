@@ -85,7 +85,12 @@
           <p id="room-status" role="status"></p>
           <div class="room-code-row">
             <kbd id="room-code" hidden></kbd>
-            <button id="copy-room" type="button" hidden>复制房间码</button>
+          </div>
+          <div id="invite-controls" hidden>
+            <label for="invite-url">邀请链接</label>
+            <input id="invite-url" type="url" readonly>
+            <button id="copy-room" type="button">复制邀请链接</button>
+            <p id="invite-local-note" hidden>邀请其他设备时，请先用这台电脑的局域网地址打开游戏，再复制链接。</p>
           </div>
           <button id="rematch" type="button" hidden>再打一局</button>
           <button id="leave-room" type="button">返回首页</button>

@@ -162,3 +162,7 @@ body.defending .touch-controls :is(#spin, #dash, #post) { display: none; }
 #room-panel button:disabled { cursor: default; opacity: 0.6; }
 #home { position: absolute; right: max(10px, env(safe-area-inset-right)); top: max(90px, calc(env(safe-area-inset-top) + 76px)); padding: 5px 9px; font-size: 12px; background: #101820ed; color: #fff7e9; border: 1px solid #52616b; }
 body.online .offline-only { display: none; }
+
+#invite-controls label { display: block; margin-top: 10px; color: #cbd6db; font-size: 13px; }
+#invite-url { width: 100%; margin: 5px 0 8px; padding: 8px 10px; border: 1px solid #64727d; border-radius: 8px; background: #243743; color: inherit; font: inherit; user-select: text; }
+#invite-local-note { margin: 0 0 8px; font-size: 12px; }

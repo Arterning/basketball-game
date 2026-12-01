@@ -9,7 +9,7 @@ import { buildCourt, court, makeBall, makePlayer } from "./court.js"
 
 const ui = Object.fromEntries(
   ["arena", "score", "robot-score", "possession", "clock", "accuracy", "callout", "meter", "needle",
-    "shot-type", "dunk-hint", "menu", "menu-title", "summary", "difficulty", "start", "dash", "dash-key", "shoot", "between", "spin", "post", "first-person", "third-person", "opponent-label", "bot-settings", "home-actions", "room-panel", "room-code", "room-status", "room-form", "room-input", "create-room", "leave-room", "copy-room", "rematch", "home"]
+    "shot-type", "dunk-hint", "menu", "menu-title", "summary", "difficulty", "start", "dash", "dash-key", "shoot", "between", "spin", "post", "first-person", "third-person", "opponent-label", "bot-settings", "home-actions", "room-panel", "room-code", "room-status", "room-form", "room-input", "create-room", "leave-room", "copy-room", "invite-controls", "invite-url", "invite-local-note", "rematch", "home"]
     .map((id) => [id, document.getElementById(id)])
 )
 const engine = createEngine({
@@ -129,6 +129,11 @@ const defenseCallouts = { "被封盖": "封盖成功！", "被抢断": "抢断�
 let frameInFlight = false
 
 function showHome() {
+  const address = new URL(location.href)
+  if (address.searchParams.has("room")) {
+    address.searchParams.delete("room")
+    history.replaceState(null, "", address)
+  }
   mode = "home"
   match.startMatch(ui.difficulty.value)
   ui.menu.hidden = false
@@ -157,13 +162,19 @@ function roomChanged({ status, reason, code, rematchReady }) {
   ui.summary.textContent = ""
   ui["room-code"].textContent = code ?? ""
   ui["room-code"].hidden = !code
-  ui["copy-room"].hidden = !code
+  ui["invite-controls"].hidden = !code
+  if (code) {
+    const url = new URL(location.pathname, location.origin)
+    url.searchParams.set("room", code)
+    ui["invite-url"].value = url.href
+    ui["invite-local-note"].hidden = !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)
+  }
   ui.rematch.hidden = status !== "finished"
   ui.rematch.disabled = rematchReady
   ui.rematch.textContent = rematchReady ? "等待对手确认" : "再打一局"
   ui["room-status"].textContent = reason || ({
     connecting: "正在连接服务器…",
-    waiting: "把房间码发给朋友，等待对方加入。",
+    waiting: "把邀请链接发给朋友，等待对方加入。",
     paused: "对手掉线，比赛已暂停，等待重连。",
     reconnecting: "连接已断开，正在重连…",
   })[status] || ""
@@ -197,13 +208,16 @@ ui["room-form"].addEventListener("submit", (event) => {
   ui["room-input"].blur()
   enterRoom({ type: "join", code: ui["room-input"].value.trim().toUpperCase() })
 })
+ui["invite-url"].addEventListener("click", () => ui["invite-url"].select())
 ui["copy-room"].addEventListener("click", async () => {
-  const code = rooms.code
+  const field = ui["invite-url"]
   try {
-    await navigator.clipboard.writeText(code)
-    ui["room-status"].textContent = "已复制房间码。等待对方加入。"
+    await navigator.clipboard.writeText(field.value)
+    ui["room-status"].textContent = "邀请链接已复制。"
   } catch {
-    ui["room-status"].textContent = "房间码 " + code + "，可选中文字复制。"
+    field.focus()
+    field.select()
+    ui["room-status"].textContent = "已选中邀请链接，请手动复制。"
   }
 })
 ui["leave-room"].addEventListener("click", () => { rooms.leave(); showHome() })
@@ -303,3 +317,13 @@ engine.onUpdate((dt, elapsed) => {
   updateCamera(dt, defending, mode === "online" ? opponent : robot)
 })
 engine.start()
+const invitedRoom = new URLSearchParams(location.search).get("room")?.trim().toUpperCase()
+if (invitedRoom) {
+  if (/^[0-9A-F]{6}$/.test(invitedRoom)) {
+    ui["room-input"].value = invitedRoom
+    enterRoom({ type: "join", code: invitedRoom })
+  } else {
+    showHome()
+    ui.summary.textContent = "邀请链接中的房间码无效，请检查链接后重试。"
+  }
+}
