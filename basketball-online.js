@@ -1,7 +1,7 @@
 import * as THREE from "three"
 import { actions, poseNodes } from "./basketball-wire.js"
 
-export function createOnlineRooms({ input, player, opponent, ball, onChange }) {
+export function createOnlineRooms({ input, player, opponent, ball, movementFor, onChange }) {
   let socket = null
   let retry = 0
   let membership = null
@@ -104,8 +104,9 @@ export function createOnlineRooms({ input, player, opponent, ball, onChange }) {
   function flushInput() {
     if (status !== "playing" || !membership) return
     const now = performance.now()
-    const x = Math.round(input.move.x * 1000) / 1000
-    const z = Math.round(input.move.y * 1000) / 1000
+    const move = movementFor(snapshot.state.attackSeat !== membership.seat)
+    const x = Math.round(move.x * 1000) / 1000
+    const z = Math.round(move.y * 1000) / 1000
     const held = input.down("jump")
     const key = [x, z, held].join()
     const edges = actions.reduce((bits, action, index) => bits | (input.pressed(action) ? 1 << index : 0), 0)
@@ -122,8 +123,6 @@ export function createOnlineRooms({ input, player, opponent, ball, onChange }) {
 
   function frame(dt) {
     if (!snapshot || !membership) return null
-    flushInput()
-
     const { state } = snapshot
     const defending = state.attackSeat !== membership.seat
     const round = snapshot.matchId + ":" + state.round
@@ -137,6 +136,7 @@ export function createOnlineRooms({ input, player, opponent, ball, onChange }) {
       actor.marker.position.set(actor.root.position.x, 0, actor.root.position.z)
     }
     ball.position.lerp(position.fromArray(snapshot.ball), alpha)
+    flushInput()
 
     const impact = !snapped && snapshot.effect !== appliedEffect
     appliedEffect = snapshot.effect

@@ -59,7 +59,25 @@ function playDunkImpact() {
 }
 
 
-const match = createBasketballMatch({ player, robot, ball, input, onDunkImpact: playDunkImpact })
+const matchInput = Object.create(input)
+matchInput.move = new THREE.Vector2()
+const match = createBasketballMatch({ player, robot, ball, input: matchInput, onDunkImpact: playDunkImpact })
+const cameraMove = new THREE.Vector2()
+
+function movementFor(defending) {
+  if (!firstPerson || !defending) return input.move
+
+  const { x, y } = input.move
+  const target = (mode === "online" ? opponent : robot).root.position
+  const position = player.root.position
+  const dx = target.x - position.x
+  const dz = target.z - position.z
+  const distance = Math.hypot(dx, dz)
+  const forwardX = distance > 0.45 ? dx / distance : viewDirection.x
+  const forwardZ = distance > 0.45 ? dz / distance : viewDirection.z
+  // The input stick's negative Y maps to the camera's forward direction.
+  return cameraMove.set(-forwardZ * x - forwardX * y, forwardX * x - forwardZ * y)
+}
 let mode = "home"
 
 for (const [button, code] of [[ui.dash, "TouchDash"], [ui.between, "TouchBetween"], [ui.spin, "TouchSpin"], [ui.post, "TouchPost"], [ui.shoot, "Space"]]) {
@@ -180,7 +198,7 @@ function roomChanged({ status, reason, code, rematchReady }) {
   })[status] || ""
 }
 
-const rooms = createOnlineRooms({ input, player, opponent, ball, onChange: roomChanged })
+const rooms = createOnlineRooms({ input, player, opponent, ball, movementFor, onChange: roomChanged })
 // Transmit shot and block button edges immediately, even if WebGL is busy.
 for (const type of ["keydown", "keyup"]) {
   window.addEventListener(type, (event) => {
@@ -296,6 +314,7 @@ engine.onUpdate((dt, elapsed) => {
     }
   } else {
     if (input.pressed("restart")) startBot()
+    matchInput.move.copy(movementFor(match.state().possession === "robot"))
     match.step(dt, elapsed)
     state = match.state()
     defending = state.possession === "robot"
