@@ -46,6 +46,8 @@ export function createOnlineRooms({ input, player, opponent, ball, onChange }) {
       const message = JSON.parse(data)
       if (message.type === "room") {
         membership = { code: message.code, seat: message.seat, token: message.token }
+        player.setTeam(membership.seat === 1)
+        opponent.setTeam(membership.seat === 0)
         deadline = 0
         lastInput = ""
         if (intent.type !== "resume") notify("waiting")
@@ -82,6 +84,10 @@ export function createOnlineRooms({ input, player, opponent, ball, onChange }) {
     const connection = socket
     socket = null
     connection?.close()
+    if (membership) {
+      player.setTeam(false)
+      opponent.setTeam(true)
+    }
     membership = snapshot = null
     deadline = 0
     appliedRound = ""

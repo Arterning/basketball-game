@@ -123,7 +123,7 @@ function profile(parent, material, x, y, z, points, depth) {
   return object
 }
 
-function jerseyNumber(parent, number) {
+function jerseyNumber(parent) {
   const canvas = document.createElement("canvas")
   canvas.width = canvas.height = 128
   const context = canvas.getContext("2d")
@@ -131,32 +131,35 @@ function jerseyNumber(parent, number) {
   context.textAlign = "center"
   context.textBaseline = "middle"
   context.font = "bold 95px sans-serif"
-  context.fillText(number, 64, 66)
   const map = new THREE.CanvasTexture(canvas)
   map.colorSpace = THREE.SRGBColorSpace
   const material = new THREE.MeshStandardMaterial({ map, transparent: true, alphaTest: 0.4 })
   mesh(parent, new THREE.PlaneGeometry(0.24, 0.26), material, 0, 1.20, -0.164).rotation.y = Math.PI
   mesh(parent, new THREE.PlaneGeometry(0.19, 0.21), material, 0, 1.21, 0.166)
+  return (number) => {
+    context.clearRect(0, 0, canvas.width, canvas.height)
+    context.fillText(number, 64, 66)
+    map.needsUpdate = true
+  }
 }
 
 export function makePlayer(scene, robot, { opponent = false, decorate = true } = {}) {
-  const away = robot || opponent
   const root = new THREE.Group()
   const rig = joint(root, 0, 0)
   const waist = joint(rig, 0, 0.88)
   const torso = joint(waist, 0, -0.88)
-  const uniform = matte(away ? "#b63a25" : "#17528e")
-  const shorts = matte(away ? "#702317" : "#132d4a")
-  const trim = matte(away ? "#ffbe63" : "#94daed")
+  const uniform = matte("#17528e")
+  const shorts = matte("#132d4a")
+  const trim = matte("#94daed")
   const skin = matte(robot ? "#495861" : "#976044")
   const hair = matte("#231b1a")
   const shoes = matte(robot ? "#243039" : "#e8e9dd")
   const sole = matte("#c4c8bf")
-  const tag = new THREE.MeshBasicMaterial({ color: away ? "#fa9865" : "#75d7ff" })
+  const tag = new THREE.MeshBasicMaterial({ color: "#75d7ff" })
   const jersey = [[0, 0], [0.20, 0], [0.211, 0.10], [0.235, 0.25], [0.27, 0.41], [0.247, 0.49], [0.105, 0.53], [0, 0.53]]
   profile(torso, uniform, 0, 0.88, 0, jersey, 0.61)
   profile(torso, trim, 0, 0.88, 0, [[0.202, 0], [0.205, 0.035]], 0.63)
-  if (decorate) jerseyNumber(torso, away ? "02" : "11")
+  const setNumber = decorate ? jerseyNumber(torso) : null
   oval(torso, skin, 0, 1.445, 0, 0.077, 0.11, 0.07)
   const head = joint(torso, 0, 0)
   oval(head, skin, 0, 1.625, 0, 0.122, 0.165, 0.126)
@@ -209,7 +212,15 @@ export function makePlayer(scene, robot, { opponent = false, decorate = true } =
   const marker = new THREE.Group()
   ring(marker, tag, 0, 0.033, 0, 0.48, 0.046)
   scene.add(root, marker)
-  return { root, rig, waist, torso, head, marker, arms, elbows, legs, knees, feet, hands }
+  function setTeam(away) {
+    uniform.color.set(away ? "#b63a25" : "#17528e")
+    shorts.color.set(away ? "#702317" : "#132d4a")
+    trim.color.set(away ? "#ffbe63" : "#94daed")
+    tag.color.set(away ? "#fa9865" : "#75d7ff")
+    setNumber?.(away ? "02" : "11")
+  }
+  setTeam(robot || opponent)
+  return { root, rig, waist, torso, head, marker, arms, elbows, legs, knees, feet, hands, setTeam }
 }
 
 export function makeBall(scene) {
