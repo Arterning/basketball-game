@@ -352,13 +352,26 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
     stride += playerVelocity.length() * dt * 4.8
   }
 
-  function pressure() {
-    return clamp((2.2 - space()) / 1.35, 0, 1)
+  function shotContest() {
+    const shooter = player.root.position
+    const defender = robot.root.position
+    const dx = defender.x - shooter.x
+    const dz = defender.z - shooter.z
+    const gap = Math.hypot(dx, dz)
+    const distance = basketDistance()
+    if (gap < 0.001 || distance < 0.001 || gap >= 2.65) return 0
+
+    const forward = (dx * -shooter.x + dz * (court.rimZ - shooter.z)) / distance
+    if (forward >= distance) return 0
+
+    const alignment = THREE.MathUtils.smoothstep(forward / gap, 0.35, 0.90)
+    const proximity = 1 - THREE.MathUtils.smoothstep(gap, 0.78, 2.65)
+    return alignment * proximity
   }
 
-  function timingWindow() {
+  function timingWindow(contest = shotContest()) {
     const range = clamp(basketDistance() / 11, 0, 1)
-    return THREE.MathUtils.lerp(0.155, 0.032, range) * (1 - pressure() * 0.34) * difficulty.shotWindow
+    return THREE.MathUtils.lerp(0.155, 0.032, range) * (1 - 0.52 * contest) * difficulty.shotWindow
   }
 
   function inDunkZone() {
@@ -1169,10 +1182,11 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
 
   function state() {
     const dunkReady = possession === "player" && phase === "play" && !dribble && !pickedUpDribble && inDunkZone()
-    const meter = phase === "play" && charge >= shotHoldThreshold
-      ? { width: timingWindow() / maxCharge, ideal: ideal / maxCharge,
-          progress: Math.min(1, charge / maxCharge), layup: basketDistance() < layupRange }
-      : null
+    const contest = phase === "play" && charge >= shotHoldThreshold ? shotContest() : null
+    const meter = contest === null ? null
+      : { width: timingWindow(contest) / maxCharge, ideal: ideal / maxCharge,
+          progress: Math.min(1, charge / maxCharge), layup: basketDistance() < layupRange,
+          contested: contest >= 0.18 }
     return {
       phase, round, possession, attackSeat, winner, remaining, callout, dunkReady, meter,
       sprinting: phase === "play" && dash > 0, post: Boolean(post),
