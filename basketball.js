@@ -143,7 +143,7 @@ ui["third-person"].addEventListener("click", () => setCameraMode(false))
 
 const homeSummary = ui.summary.textContent
 const green = ui.meter.querySelector(".green")
-const defenseCallouts = { "被封盖": "封盖成功！", "被抢断": "抢断成功！", "进球！": "对手进球" }
+const defenseCallouts = { "被封盖": "封盖成功！", "扣篮被封盖": "封盖成功！", "被抢断": "抢断成功！", "进球！": "对手进球" }
 let frameInFlight = false
 
 function showHome() {

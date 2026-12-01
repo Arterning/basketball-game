@@ -21,6 +21,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
   const layupRange = 1.9
   const dunkRelease = 0.38
   const dunkDuration = 0.81
+  const dunkBlockDelay = { easy: 0.15, normal: 0.09, hard: 0.045 }
   const rim = new THREE.Vector3(0, court.rimY, court.rimZ)
   const move = new THREE.Vector3()
   const dashDirection = new THREE.Vector3()
@@ -48,6 +49,9 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
   const waypoint = new THREE.Vector3()
   const toRim = new THREE.Vector3()
   const previousBall = new THREE.Vector3()
+  const dunkStartPalms = [new THREE.Vector3(), new THREE.Vector3()]
+  const dunkBlockEnd = new THREE.Vector3()
+  const dunkPalm = new THREE.Vector3()
   const robotHand = new THREE.Vector3()
   const previousPalm = new THREE.Vector3()
   const previousDribbleBall = new THREE.Vector3()
@@ -64,6 +68,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
 
   let phase = "menu"
   let difficulty = difficulties.normal
+  let dunkReaction = dunkBlockDelay.normal
   let possession = "player"
   let keepsPossession = false
   let robotMakes = 0
@@ -158,6 +163,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
 
   function startMatch(level = "normal", firstSeat = 0) {
     difficulty = difficulties[level] ?? difficulties.normal
+    dunkReaction = dunkBlockDelay[level] ?? dunkBlockDelay.normal
     winner = null
     attackSeat = firstSeat
     humanMakes.fill(0)
@@ -364,7 +370,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
     const direction = origin.clone().sub(rim).setY(0)
     if (direction.lengthSq() < 0.01) direction.set(0, 0, 1)
     const landing = rim.clone().setY(0).addScaledVector(direction.normalize(), 0.53)
-    dunk = { origin, landing, time: 0, ballOrigin: ball.position.clone(), made: false }
+    dunk = { origin, landing, time: 0, ballOrigin: ball.position.clone(), made: false, block: null }
     phase = "dunk"
     charge = fake = 0
     pendingAction = null
@@ -381,16 +387,57 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
     callout = message
   }
 
+  function checkDunkBlock() {
+    if (defend !== "block" || defendTime < 0.15 || defendTime > 0.57 || dunk.time < 0.10) return
+
+    // Stop the contact sweep at the rim plane when the ball is about to score.
+    const atRim = dunk.time >= dunkRelease && previousBall.y > rim.y && ball.position.y <= rim.y
+    const end = atRim ? (previousBall.y - rim.y) / (previousBall.y - ball.position.y) : 1
+    dunkBlockEnd.copy(previousBall).lerp(ball.position, end)
+    for (const [index, startPalm] of dunkStartPalms.entries()) {
+      getPalm(index, dunkPalm).lerp(startPalm, 1 - end).sub(dunkBlockEnd)
+      startPalm.sub(previousBall)
+      segment.set(startPalm, dunkPalm)
+      const hit = segment.closestPointToPointParameter(contactOrigin, true)
+      segment.at(hit, closest)
+      if (closest.lengthSq() <= (ballRadius + palmRadius + 0.045) ** 2) {
+        ball.position.copy(previousBall).lerp(dunkBlockEnd, hit)
+        const side = ball.position.x >= robot.root.position.x ? 1 : -1
+        dunk.block = {
+          time: dunk.time,
+          origin: ball.position.clone(),
+          velocity: new THREE.Vector3(2.4 * side, 0.5, 3.8),
+        }
+        callout = "扣篮被封盖"
+        return
+      }
+    }
+  }
+
   function updateDunk(dt, elapsed) {
-    dunk.time = Math.min(dunkDuration, dunk.time + dt)
-    const progress = dunk.time / dunkDuration
+    previousBall.copy(ball.position)
+    if (!dunk.made && !dunk.block) {
+      for (const [index, palm] of dunkStartPalms.entries()) getPalm(index, palm)
+    }
+
+    dunk.time += dt
+    const progress = Math.min(1, dunk.time / dunkDuration)
     const approach = THREE.MathUtils.smoothstep(dunk.time, 0, dunkRelease)
     player.root.position.copy(dunk.origin).lerp(dunk.landing, approach)
     face(player, 0, rim.z)
+    if (!humanInputs && !dunk.block && !dunk.made && dunk.time >= dunkReaction && dunk.time < dunkRelease &&
+        defend === "guard" && defendCooldown <= 0 && space() < 1.42 * difficulty.armLength &&
+        Math.hypot(robot.root.position.x, robot.root.position.z - rim.z) < 1.78 * difficulty.armLength) {
+      beginDefense("block")
+    }
     updateRobot(dt)
     pose(dt, elapsed)
 
-    if (dunk.time < dunkRelease) {
+    if (dunk.block) {
+      const fall = dunk.time - dunk.block.time
+      ball.position.copy(dunk.block.origin).addScaledVector(dunk.block.velocity, fall)
+      ball.position.y = Math.max(0.12, ball.position.y - 0.5 * gravity * fall ** 2)
+    } else if (dunk.time < dunkRelease) {
       player.hands[0].getWorldPosition(ball.position)
       player.hands[1].getWorldPosition(dribbleHand)
       ball.position.lerp(dribbleHand, 0.5)
@@ -403,16 +450,20 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
       const fall = dunk.time - dunkRelease
       ball.position.copy(rim)
       ball.position.y = Math.max(0.12, rim.y + 0.18 - 4.9 * fall - 0.5 * gravity * fall ** 2)
-      if (!dunk.made && ball.position.y <= rim.y) {
+    }
+
+    if (!dunk.made && !dunk.block) {
+      checkDunkBlock()
+      if (!dunk.block && dunk.time >= dunkRelease && ball.position.y <= rim.y) {
         dunk.made = true
         registerBasket("双手暴扣！")
         onDunkImpact()
       }
     }
-
-    if (dunk.time >= dunkDuration) {
+    if (dunk.time >= dunkDuration && (!dunk.block || ball.position.y <= 0.12)) {
+      const made = dunk.made
       dunk = null
-      finishRound("双手暴扣！", true)
+      finishRound(made ? "双手暴扣！" : "扣篮被封盖", made)
     }
   }
 
@@ -668,7 +719,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
     player.root.position.y = charge
       ? 0.48 * Math.sin(Math.PI * clamp((charge - shotHoldThreshold) / 0.94, 0, 1))
       : airborne * 0.8
-    const dunkLift = dunk ? Math.sin(Math.PI * dunk.time / dunkDuration) : 0
+    const dunkLift = dunk ? Math.sin(Math.PI * Math.min(1, dunk.time / dunkDuration)) : 0
     if (dunk) player.root.position.y = 1.28 * dunkLift
     const postBounce = post ? Math.abs(Math.cos((elapsed - bounceStarted) * postBounceRate)) : 0
     const postEffort = post ? Math.sin(Math.PI * post.time / postStepDuration) : 0
