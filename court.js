@@ -139,23 +139,24 @@ function jerseyNumber(parent, number) {
   mesh(parent, new THREE.PlaneGeometry(0.19, 0.21), material, 0, 1.21, 0.166)
 }
 
-export function makePlayer(scene, robot) {
+export function makePlayer(scene, robot, { opponent = false, decorate = true } = {}) {
+  const away = robot || opponent
   const root = new THREE.Group()
   const rig = joint(root, 0, 0)
   const waist = joint(rig, 0, 0.88)
   const torso = joint(waist, 0, -0.88)
-  const uniform = matte(robot ? "#b63a25" : "#17528e")
-  const shorts = matte(robot ? "#702317" : "#132d4a")
-  const trim = matte(robot ? "#ffbe63" : "#94daed")
+  const uniform = matte(away ? "#b63a25" : "#17528e")
+  const shorts = matte(away ? "#702317" : "#132d4a")
+  const trim = matte(away ? "#ffbe63" : "#94daed")
   const skin = matte(robot ? "#495861" : "#976044")
   const hair = matte("#231b1a")
   const shoes = matte(robot ? "#243039" : "#e8e9dd")
   const sole = matte("#c4c8bf")
-  const tag = new THREE.MeshBasicMaterial({ color: robot ? "#fa9865" : "#75d7ff" })
+  const tag = new THREE.MeshBasicMaterial({ color: away ? "#fa9865" : "#75d7ff" })
   const jersey = [[0, 0], [0.20, 0], [0.211, 0.10], [0.235, 0.25], [0.27, 0.41], [0.247, 0.49], [0.105, 0.53], [0, 0.53]]
   profile(torso, uniform, 0, 0.88, 0, jersey, 0.61)
   profile(torso, trim, 0, 0.88, 0, [[0.202, 0], [0.205, 0.035]], 0.63)
-  jerseyNumber(torso, robot ? "02" : "11")
+  if (decorate) jerseyNumber(torso, away ? "02" : "11")
   oval(torso, skin, 0, 1.445, 0, 0.077, 0.11, 0.07)
   const head = joint(torso, 0, 0)
   oval(head, skin, 0, 1.625, 0, 0.122, 0.165, 0.126)
