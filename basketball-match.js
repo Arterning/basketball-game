@@ -1,4 +1,5 @@
 import * as THREE from "three"
+import { applyCourtSteps, strideRadiansPerMeter } from "./basketball-gait.js"
 import { court } from "./court.js"
 
 export function createBasketballMatch({ player, robot, ball, input, humanInputs, onDunkImpact = () => {} }) {
@@ -359,7 +360,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
     if (!dribble) updateCrossover(elapsed)
     if (move.lengthSq() < 0.001) return
     player.root.position.addScaledVector(playerVelocity, dt)
-    stride += playerVelocity.length() * dt * 4.8
+    stride += playerVelocity.length() * dt * strideRadiansPerMeter
   }
 
   function shotContest() {
@@ -656,7 +657,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
     }
     position.x = clamp(position.x, -court.width / 2, court.width / 2)
     position.z = clamp(position.z, -court.length / 2, court.length / 2)
-    robotStride += robotVelocity.length() * dt * 5
+    robotStride += robotVelocity.length() * dt * strideRadiansPerMeter
     face(robot, target.x, target.z)
   }
 
@@ -736,7 +737,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
         else playerPos.addScaledVector(delta.normalize(), gap - 0.72)
       }
     }
-    robotStride += Math.hypot(position.x - oldX, position.z - oldZ) * 4
+    robotStride += Math.hypot(position.x - oldX, position.z - oldZ) * strideRadiansPerMeter
     face(robot, playerPos.x, playerPos.z)
   }
 
@@ -785,6 +786,13 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
     const defenderCrouch = 1 - THREE.MathUtils.smoothstep(robot.root.position.y, 0, 0.24)
     robot.waist.rotation.x = defenderCrouch * (defend === "steal" ? 0.48 : 0.39)
     robot.waist.rotation.z = defenderCrouch * clamp(-lateralShuffle * 0.043, -0.22, 0.22)
+    const playerRunning = running && !shooting && !fake && !post && !dribble && !crossover && !playerDefense
+    const robotRunning = phase === "play" && robotVelocity.lengthSq() > 0.12 &&
+      defend === "guard" && !post && !robotGather
+    const playerAttacks = possession === "player"
+    const runLean = playerRunning && playerAttacks ? THREE.MathUtils.smoothstep(playerVelocity.length(), 3.8, 8.2) * 0.22 : 0
+    player.waist.rotation.x += runLean
+    if (robotRunning && !playerAttacks) robot.waist.rotation.x += 0.10
     const lowReach = defend === "steal" && !post && isProtectingBall() ? 1 : 0
     const shuffling = postEffort > 0 || robotVelocity.lengthSq() > 0.12
     for (let i = 0; i < 2; i++) {
@@ -794,7 +802,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
       player.legs[i].rotation.x = -0.73 * crouch + (running ? step * 0.45 : 0.06 * side)
       player.legs[i].rotation.z = side * 0.21 * crouch + (running ? clamp(lateralDrive * 0.027, -0.14, 0.14) : 0)
       player.knees[i].rotation.x = 1.28 * crouch + (running ? Math.max(0, -step) * 0.43 : 0)
-      player.arms[i].rotation.x = shooting ? -2.24 : handOnBall ? -0.57 - 0.20 * Math.cos(elapsed * 13) : -0.35 - step * 0.22
+      player.arms[i].rotation.x = shooting ? -2.24 : handOnBall ? -0.57 - 0.20 * Math.cos(elapsed * 13) : -0.35 - step * (playerRunning ? 0.39 : 0.22)
       player.arms[i].rotation.z = shooting ? side * 0.06 : side * (handOnBall ? 0.23 : 0.35)
       player.elbows[i].rotation.x = shooting ? -0.40 - 0.20 * (airborne > 0) : handOnBall ? -0.38 : -0.51
 
@@ -863,10 +871,13 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
       robot.feet[i].rotation.z = -robot.legs[i].rotation.z * 0.78
       robot.arms[i].rotation.x = defend === "block" ? (jumping ? -2.42 : -1.1)
         : defend === "steal" ? (defendTime >= stealReadyAt ? -1.37 : -0.58) : -0.35
+      if (robotRunning && !playerAttacks && i !== robotBallHand) robot.arms[i].rotation.x -= side * shuffle * 0.38
       if (post && defend === "guard") robot.arms[i].rotation.x = -0.72 - 0.30 * postEffort
       robot.arms[i].rotation.z = side * (defend === "block" ? 0.17 : 0.45)
       robot.elbows[i].rotation.x = defend === "block" ? -0.19 : defend === "steal" && defendTime >= stealReadyAt ? -0.15 : -0.52
     }
+    if (playerRunning) applyCourtSteps(player, playerVelocity, stride, !playerAttacks)
+    if (robotRunning) applyCourtSteps(robot, robotVelocity, robotStride, playerAttacks)
     plantStance(player)
     plantStance(robot)
     if (defend === "steal" && defendTime >= stealReadyAt) {
@@ -957,7 +968,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
     position.addScaledVector(playerVelocity, dt)
     position.x = clamp(position.x, -court.width / 2 + 0.3, court.width / 2 - 0.3)
     position.z = clamp(position.z, -court.length / 2 + 0.3, court.length / 2 - 0.3)
-    stride += playerVelocity.length() * dt * 5
+    stride += playerVelocity.length() * dt * strideRadiansPerMeter
     face(player, robot.root.position.x, robot.root.position.z)
   }
 
@@ -1039,7 +1050,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
         delta.subVectors(waypoint, attacker).setY(0).normalize()
         robotVelocity.copy(delta).multiplyScalar(3.1 * Math.sqrt(difficulty.speed))
         attacker.addScaledVector(robotVelocity, dt)
-        robotStride += robotVelocity.length() * dt * 5
+        robotStride += robotVelocity.length() * dt * strideRadiansPerMeter
       }
     }
     delta.subVectors(attacker, defender).setY(0)

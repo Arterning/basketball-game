@@ -12,7 +12,7 @@ import { makeBall, makePlayer } from "./court.js"
 const root = fileURLToPath(new URL(".", import.meta.url))
 const vendor = resolve(root, "node_modules/three")
 const staticFiles = new Set(["index.html", "style.css", "report.js", "basketball.js", "court.js",
-  "net.js", "basketball-match.js", "basketball-online.js", "basketball-wire.js", "welcome.js"])
+  "net.js", "basketball-gait.js", "basketball-match.js", "basketball-online.js", "basketball-wire.js", "welcome.js"])
 const mime = { html: "text/html", css: "text/css", js: "text/javascript" }
 const rooms = new Map()
 const stepTime = 1 / 60
