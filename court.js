@@ -21,14 +21,16 @@ function ring(parent, material, x, y, z, radius, width, start = 0, sweep = Math.
   mesh(parent, geometry, material, x, y, z).rotation.x = -Math.PI / 2
 }
 
-export function buildCourt(scene) {
+export function buildCourt(scene, { fullHalf = false, lighting = true } = {}) {
   const { width, length, baseline, rimZ, rimY, arc } = court
   const ground = box(scene, matte("#263c48"), 0, -0.22, 0, 80, 0.25, 80)
   ground.receiveShadow = true
-  box(scene, matte("#183d47"), 0, -0.095, 0, 16.3, 0.16, 16.3)
+  ground.visible = !fullHalf
+  box(scene, matte("#183d47"), 0, -0.095, 0, 16.3, 0.16, length + (fullHalf ? 0 : 2.3))
   const boards = ["#bd8550", "#ce9760", "#d4a06b", "#c58d56", "#d8a269"].map(matte)
-  for (let row = 0; row < 40; row++) {
-    const depth = length / 40
+  const rows = 40
+  for (let row = 0; row < rows; row++) {
+    const depth = length / rows
     const offset = row % 2 ? 1 : 0
     for (let x = -7; x < 7;) {
       const end = Math.min(7, x === -7 ? x + 2 - offset : x + 2)
@@ -42,7 +44,7 @@ export function buildCourt(scene) {
   box(scene, paint, 0, 0.005, -4.35, 4.25, 0.01, 5.3).receiveShadow = true
   for (const side of [-1, 1]) {
     box(scene, white, side * 7, 0.018, 0, 0.055, 0.01, length)
-    box(scene, white, 0, 0.018, side * 7, width, 0.01, 0.055)
+    if (!fullHalf || side < 0) box(scene, white, 0, 0.018, (side === -1 ? baseline : baseline + length), width, 0.01, 0.055)
     box(scene, white, side * 2.125, 0.018, -4.35, 0.045, 0.01, 5.3)
     const depth = Math.sqrt(arc ** 2 - 5.96 ** 2) + rimZ
     box(scene, white, side * 5.96, 0.018, (baseline + depth) / 2, 0.052, 0.01, depth - baseline)
@@ -51,7 +53,7 @@ export function buildCourt(scene) {
   const cornerAngle = Math.acos(5.96 / arc)
   ring(scene, white, 0, 0.018, rimZ, arc, 0.055, Math.PI + cornerAngle, Math.PI - cornerAngle * 2)
   ring(scene, white, 0, 0.018, -1.7, 1.72, 0.045, Math.PI, Math.PI)
-  ring(scene, white, 0, 0.018, 7, 1.55, 0.05, 0, Math.PI)
+  if (!fullHalf) ring(scene, white, 0, 0.018, 7, 1.55, 0.05, 0, Math.PI)
 
   const { dunkRange, dunkBackEdge } = court
   const edgeAngle = Math.asin(dunkBackEdge / dunkRange)
@@ -67,9 +69,10 @@ export function buildCourt(scene) {
   const zone = mesh(scene, new THREE.ShapeGeometry(shape, 40), fill, 0, 0.014, rimZ)
   zone.rotation.x = -Math.PI / 2
   zone.name = "dunk-zone"
-  ring(scene, outline, 0, 0.019, rimZ, dunkRange, 0.045, start, sweep)
+  zone.visible = !fullHalf
+  if (!fullHalf) ring(scene, outline, 0, 0.019, rimZ, dunkRange, 0.045, start, sweep)
   const edgeWidth = 2 * Math.sqrt(dunkRange ** 2 - dunkBackEdge ** 2)
-  box(scene, outline, 0, 0.019, rimZ - dunkBackEdge, edgeWidth, 0.004, 0.045)
+  if (!fullHalf) box(scene, outline, 0, 0.019, rimZ - dunkBackEdge, edgeWidth, 0.004, 0.045)
 
   const steel = matte("#35525e")
   box(scene, steel, 0, 1.81, -7.65, 0.22, 3.62, 0.22)
@@ -92,6 +95,7 @@ export function buildCourt(scene) {
       box(scene, seat, side * (9.2 + step * 0.69), 0.04 + step * 0.26, -0.4, 0.69, 0.34 + step * 0.52, 13)
     }
   }
+  if (!lighting) return { net, dunkZone: zone }
   scene.add(new THREE.HemisphereLight("#e9f6ff", "#ab7351", 2.35))
   const sun = new THREE.DirectionalLight("#fff0d1", 2.4)
   sun.position.set(-6, 13, 7)

@@ -1,0 +1,205 @@
+import { createEngine } from "./engine/engine.js"
+import { createInput } from "./engine/input.js"
+import { fullActions } from "./basketball-fullcourt.js"
+import { createFullcourtScene } from "./basketball-fullcourt-scene.js"
+import { positions, teams, teamOf } from "./basketball-team-ai.js"
+
+const elements = Object.fromEntries([
+  "arena", "menu", "full-status", "full-entry", "full-lobby", "full-create", "full-join", "full-code",
+  "full-invite", "full-copy", "full-roster", "full-start", "full-rematch", "full-exit",
+  "blue-score", "red-score", "clock", "role", "play-state", "callout", "meter", "needle",
+].map((id) => [id, document.getElementById(id)]))
+const score = document.querySelector(".scoreboard")
+const green = elements.meter.querySelector(".green")
+const endpoint = new URL("/rooms", location.href)
+endpoint.protocol = location.protocol === "https:" ? "wss:" : "ws:"
+const engine = createEngine({
+  container: elements.arena, background: "#243743", fov: 53, shadows: false, maxPixelRatio: 1.5,
+  cameraPosition: [9, 14, 16], lookAt: [0, 0, 0], fog: { near: 29, far: 68 },
+})
+const scene = createFullcourtScene(engine)
+const input = createInput({
+  engine, actions: { pass: ["KeyP", "TouchPass"], steal: ["KeyJ", "TouchSteal"],
+    jump: ["Space", "TouchJump"], sprint: ["KeyL", "TouchSprint"] },
+})
+for (const action of ["Pass", "Steal", "Jump", "Sprint"]) {
+  const button = document.getElementById("full-touch-" + action.toLowerCase())
+  button.addEventListener("pointerdown", (event) => {
+    event.preventDefault()
+    button.setPointerCapture(event.pointerId)
+    input.press("Touch" + action)
+  })
+  for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) {
+    button.addEventListener(event, () => input.release("Touch" + action))
+  }
+}
+
+let socket
+let membership
+let lobby
+let snapshot
+let retry
+let deadline = 0
+let lastSend = 0
+let lastInput = ""
+let lastCall = ""
+let callUntil = 0
+
+function send(message) {
+  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ ...message, mode: "fullcourt" }))
+}
+
+function renderLobby() {
+  const playing = lobby.status === "playing"
+  const waiting = lobby.status === "lobby"
+  elements.menu.hidden = playing
+  score.hidden = !playing
+  elements["full-entry"].hidden = true
+  elements["full-lobby"].hidden = false
+  elements["full-exit"].hidden = false
+  elements["full-start"].hidden = !waiting || !lobby.host
+  elements["full-start"].disabled = !lobby.canStart
+  elements["full-rematch"].hidden = lobby.status !== "finished" || !lobby.host
+  elements["full-invite"].value = location.href
+  elements["full-status"].textContent = waiting
+    ? "选择队伍和位置。所有人选好后，房主可以开赛，空位由机器人补齐。"
+    : lobby.status === "finished" && snapshot ? teams[snapshot.state.winner] + "获胜 · " + snapshot.state.scores.join(" : ") : ""
+  const buttons = [...elements["full-roster"].querySelectorAll("button")]
+  lobby.roster.forEach((occupant, slot) => {
+    const button = buttons[slot]
+    const selected = slot === lobby.slot
+    button.disabled = !waiting || (occupant !== "bot" && !selected)
+    button.setAttribute("aria-pressed", selected)
+    button.textContent = positions[slot % positions.length] + (selected ? " · 你" : occupant === "human" ? " · 真人" : occupant === "away" ? " · 重连中" : " · 机器人")
+  })
+}
+
+for (const [team, name] of teams.entries()) {
+  const column = document.createElement("section")
+  const title = document.createElement("h3")
+  title.textContent = name
+  column.append(title)
+  for (const [role, position] of positions.entries()) {
+    const button = document.createElement("button")
+    button.type = "button"
+    button.textContent = position
+    button.addEventListener("click", () => send({ type: "select", slot: team * positions.length + role }))
+    column.append(button)
+  }
+  elements["full-roster"].append(column)
+}
+
+function reset(reason) {
+  clearTimeout(retry)
+  const connection = socket
+  socket = membership = lobby = snapshot = null
+  connection?.close()
+  deadline = 0
+  elements.menu.hidden = false
+  score.hidden = elements.meter.hidden = true
+  elements["full-entry"].hidden = false
+  elements["full-lobby"].hidden = elements["full-exit"].hidden = true
+  elements["full-create"].disabled = false
+  elements["full-status"].textContent = reason
+  elements.callout.textContent = ""
+  const url = new URL(location.href)
+  url.searchParams.delete("room")
+  history.replaceState(null, "", url)
+}
+
+function connect(intent) {
+  const previous = socket
+  const connection = new WebSocket(endpoint)
+  socket = connection
+  previous?.close()
+  connection.addEventListener("open", () => { if (connection === socket) send(intent) })
+  connection.addEventListener("message", ({ data }) => {
+    if (connection !== socket) return
+    const message = JSON.parse(data)
+    if (message.type === "membership") {
+      membership = message
+      deadline = 0
+      lastInput = ""
+      const url = new URL(location.href)
+      url.searchParams.set("room", message.code)
+      history.replaceState(null, "", url)
+    } else if (message.type === "lobby") {
+      lobby = message
+      renderLobby()
+    } else if (message.type === "game") {
+      snapshot = message
+    } else if (message.type === "notice") {
+      elements["full-status"].textContent = message.reason
+    } else if (message.type === "error") {
+      reset(message.reason)
+    }
+  })
+  connection.addEventListener("close", () => {
+    if (socket !== connection) return
+    if (!membership) { reset("无法连接全场服务器，请用 npm start 启动游戏。"); return }
+    elements.callout.textContent = "连接中断，正在重连"
+    elements["full-status"].textContent = "连接中断，正在重连"
+    deadline ||= performance.now() + 18_000
+    retry = setTimeout(() => {
+      if (performance.now() > deadline) reset("重连超时")
+      else connect({ type: "resume", code: membership.code, token: membership.token })
+    }, 650)
+  })
+}
+
+elements["full-create"].addEventListener("click", () => connect({ type: "create" }))
+elements["full-join"].addEventListener("submit", (event) => {
+  event.preventDefault()
+  connect({ type: "join", code: elements["full-code"].value })
+})
+elements["full-copy"].addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(elements["full-invite"].value)
+    elements["full-status"].textContent = "邀请链接已复制"
+  } catch {
+    elements["full-invite"].select()
+    elements["full-status"].textContent = "链接已选中，可以手动复制"
+  }
+})
+elements["full-start"].addEventListener("click", () => send({ type: "start" }))
+elements["full-rematch"].addEventListener("click", () => send({ type: "rematch" }))
+elements["full-exit"].addEventListener("click", () => { send({ type: "leave" }); reset("已离开房间") })
+
+engine.onUpdate((dt) => {
+  if (lobby?.status !== "playing" || !snapshot) {
+    elements.meter.hidden = true
+    return
+  }
+  const { slot } = lobby
+  const now = performance.now()
+  const side = teamOf(slot) === 0 ? 1 : -1
+  const x = Math.round(input.move.x * side * 1000) / 1000
+  const z = Math.round(input.move.y * side * 1000) / 1000
+  const held = input.down("jump")
+  const up = input.released("jump")
+  const taps = fullActions.reduce((mask, action, index) => mask | (input.pressed(action) ? 1 << index : 0), 0)
+  const signature = [x, z, held].join()
+  if (taps || up || signature !== lastInput || now - lastSend > 120) {
+    send({ type: "input", x, z, held, up, taps })
+    lastInput = signature
+    lastSend = now
+  }
+
+  scene.frame(snapshot, slot, dt)
+  const { state } = snapshot
+  elements["blue-score"].textContent = state.scores[0]
+  elements["red-score"].textContent = state.scores[1]
+  elements.clock.textContent = Math.max(0, state.remaining).toFixed(1)
+  elements.role.textContent = teams[teamOf(slot)] + " · " + positions[slot % positions.length]
+  elements["play-state"].textContent = state.owner === slot ? "持球"
+    : state.attackingTeam === teamOf(slot) ? "跑位接应" : "防守"
+  if (state.callout !== lastCall) { lastCall = state.callout; callUntil = now + 1000 }
+  if (!deadline) elements.callout.textContent = now < callUntil ? lastCall : ""
+  elements.meter.hidden = state.owner !== slot || state.charge <= 0
+  green.style.left = (0.56 - state.window) / 0.95 * 100 + "%"
+  green.style.width = 2 * state.window / 0.95 * 100 + "%"
+  elements.needle.style.left = state.charge / 0.95 * 100 + "%"
+})
+const invitedRoom = new URL(location.href).searchParams.get("room")
+if (invitedRoom) connect({ type: "join", code: invitedRoom })
+engine.start()

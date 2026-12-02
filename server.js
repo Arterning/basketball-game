@@ -5,6 +5,7 @@ import { resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { Group, Vector2 } from "three"
 import { WebSocketServer, WebSocket } from "ws"
+import { createFullcourtRooms } from "./basketball-fullcourt-rooms.js"
 import { createBasketballMatch } from "./basketball-match.js"
 import { actions, heldDribbleActions, packPose, poseNodes } from "./basketball-wire.js"
 import { makeBall, makePlayer } from "./court.js"
@@ -12,7 +13,9 @@ import { makeBall, makePlayer } from "./court.js"
 const root = fileURLToPath(new URL(".", import.meta.url))
 const vendor = resolve(root, "node_modules/three")
 const staticFiles = new Set(["index.html", "style.css", "report.js", "basketball.js", "court.js",
-  "net.js", "basketball-gait.js", "basketball-match.js", "basketball-online.js", "basketball-wire.js", "welcome.js"])
+  "net.js", "basketball-gait.js", "basketball-match.js", "basketball-online.js", "basketball-wire.js", "welcome.js",
+  "fullcourt.html", "basketball-fullcourt-client.js", "basketball-fullcourt-scene.js",
+  "basketball-fullcourt.js", "basketball-team-ai.js"])
 const mime = { html: "text/html", css: "text/css", js: "text/javascript" }
 const rooms = new Map()
 const stepTime = 1 / 60
@@ -39,7 +42,7 @@ const server = createServer(async (request, response) => {
       return
     }
     let contents = await readFile(file)
-    if (path === "index.html") {
+    if (path.endsWith(".html")) {
       contents = contents.toString().replaceAll(
         "https://cdn.jsdelivr.net/npm/three@0.185.1/", "/vendor/three/"
       )
@@ -59,6 +62,8 @@ function send(socket, message) {
     socket.send(JSON.stringify(message))
   }
 }
+
+const fullcourtRooms = createFullcourtRooms(send, (code) => rooms.has(code))
 
 function broadcast(room, message) {
   for (const seat of room.seats) send(seat?.socket, message)
@@ -99,7 +104,7 @@ function newControls() {
 function codeForRoom() {
   let code
   do code = randomBytes(3).toString("hex").toUpperCase()
-  while (rooms.has(code))
+  while (rooms.has(code) || fullcourtRooms.has(code))
   return code
 }
 
@@ -186,6 +191,7 @@ sockets.on("connection", (socket) => {
     let message
     try { message = JSON.parse(payload.toString()) } catch { return }
     if (!message || typeof message !== "object") return
+    if (fullcourtRooms.handle(socket, message, now)) return
     const room = socket.room
     if (room) {
       if (message.type === "input" && room.status === "playing") {
@@ -215,6 +221,7 @@ sockets.on("connection", (socket) => {
     else attach(target, index, socket)
   })
   socket.on("close", () => {
+    fullcourtRooms.detach(socket)
     const room = socket.room
     if (!room || room.seats[socket.seat].socket !== socket) return
     const seat = room.seats[socket.seat]
@@ -229,6 +236,7 @@ sockets.on("connection", (socket) => {
 
 setInterval(() => {
   const now = Date.now()
+  fullcourtRooms.step(stepTime, now)
   for (const room of rooms.values()) {
     const timedOut = room.seats.some((seat) => seat?.disconnectedAt && now - seat.disconnectedAt >= reconnectTime)
     if (timedOut || (room.status !== "playing" && now - room.activity >= idleTime)) {

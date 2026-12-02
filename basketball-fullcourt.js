@@ -1,0 +1,347 @@
+import { Vector3, Line3, MathUtils } from "three"
+import { court } from "./court.js"
+import { applyCourtSteps, runSpeed, strideRadiansPerMeter } from "./basketball-gait.js"
+import { positions, teams, roles, fullLength, basketZ, teamOf, teamAI } from "./basketball-team-ai.js"
+
+const clamp = MathUtils.clamp
+const laneWidth = court.width / 2 - 0.35
+const endLine = fullLength / 2 - 0.35
+export const fullActions = ["pass", "steal", "jump", "sprint"]
+const pointLine = new Line3()
+const closest = new Vector3()
+const target = new Vector3()
+const hand = new Vector3()
+const lastBall = new Vector3()
+const ballPath = new Line3()
+
+export function createFullcourt(actors, ballObject) {
+  const players = actors.map((actor) => ({
+    actor, velocity: new Vector3(), start: new Vector3(), stride: 0,
+    swipe: 0, swipeHand: 1, jump: 0, cooldown: 0, sprint: 0, heldFor: 0, charge: 0,
+  }))
+  const ball = ballObject.position
+  const state = { players, ball, owner: -1, flight: null, attackingTeam: 0 }
+  let elapsed = 0
+  let remaining = 24
+  let scores = [0, 0]
+  let winner = null
+  let callout = ""
+  let pickupAfter = 0
+  let inbound = 0
+  let nextInbound = null
+
+  function acquire(slot) {
+    state.owner = slot
+    state.attackingTeam = teamOf(slot)
+    state.flight = null
+    players[slot].heldFor = players[slot].charge = 0
+    players[slot].escape = null
+  }
+
+  function inboundTo(team, baseline = false) {
+    remaining = 24
+    state.flight = null
+    inbound = 0.32
+    nextInbound = null
+    for (const [slot, player] of players.entries()) {
+      const role = slot % positions.length
+      const side = teamOf(slot)
+      const ownSign = side === 0 ? 1 : -1
+      player.actor.root.position.set([0, -4, 4, -2.2, 2.2][role] * ownSign, 0,
+        ownSign * (side === team ? [2.6, 0.8, 0.8, -1.6, -2.5][role] : [1, 2.8, 2.8, 4.3, 5.1][role]))
+      player.actor.root.rotation.y = side === 0 ? Math.PI : 0
+      player.velocity.set(0, 0, 0)
+      player.swipe = player.jump = player.cooldown = player.sprint = player.charge = 0
+    }
+    const slot = team * positions.length
+    if (baseline) players[slot].actor.root.position.z = -basketZ(team) * 1.07
+    acquire(slot)
+    ball.copy(players[slot].actor.root.position)
+    ball.y = 1
+  }
+
+  function passTarget(slot, direction) {
+    if (state.owner !== slot) return -1
+    const origin = players[slot].actor.root.position
+    const team = teamOf(slot)
+    let selected = -1
+    let best = -Infinity
+    for (const [index, candidate] of players.entries()) {
+      if (index === slot || teamOf(index) !== team) continue
+      const end = candidate.actor.root.position
+      const dx = end.x - origin.x
+      const dz = end.z - origin.z
+      const distance = Math.hypot(dx, dz)
+      if (distance < 0.4) continue
+      const alignment = direction ? (dx * direction.x + dz * direction.z) / distance : 0
+      if (direction && alignment < 0.20) continue
+      pointLine.set(origin, end)
+      let lane = 3
+      let open = 3
+      for (const [opponent, defender] of players.entries()) {
+        if (teamOf(opponent) === team) continue
+        const position = defender.actor.root.position
+        lane = Math.min(lane, pointLine.closestPointToPoint(position, true, closest).distanceTo(position))
+        open = Math.min(open, position.distanceTo(end))
+      }
+      const humanBonus = !players[slot].human && candidate.human ? 1.4 : 0
+      const score = alignment * 4 + lane * 1.15 + open * 0.55 - distance * 0.14 + humanBonus
+      if (score > best) { best = score; selected = index }
+    }
+    return selected
+  }
+
+  function launchPass(slot, direction) {
+    const receiver = passTarget(slot, direction)
+    if (receiver < 0) { callout = "这个方向没有队友"; return }
+    const destination = players[receiver].actor.root.position.clone()
+    const duration = clamp(ball.distanceTo(destination) / 12, 0.21, 1.65)
+    destination.addScaledVector(players[receiver].velocity, duration * 0.65)
+    destination.x = clamp(destination.x, -laneWidth, laneWidth)
+    destination.z = clamp(destination.z, -endLine, endLine)
+    destination.y = 1.24
+    state.flight = { kind: "pass", origin: ball.clone(), target: destination, duration, time: 0, slot, receiver }
+    state.owner = -1
+    callout = "传球"
+  }
+
+  function shotWindow(slot, distance) {
+    const position = players[slot].actor.root.position
+    const team = teamOf(slot)
+    const pressure = players.some((opponent, index) => teamOf(index) !== team && opponent.actor.root.position.distanceTo(position) < 1.25)
+    const role = roles[slot % positions.length]
+    const closeFinish = slot % positions.length >= 3 && distance < 3 ? 0.026 : 0
+    return clamp(0.23 - distance * 0.014 - (pressure ? 0.067 : 0) + role.shooting + closeFinish, 0.047, 0.22)
+  }
+
+  function launchShot(slot, timing) {
+    const team = teamOf(slot)
+    const origin = ball.clone()
+    const position = players[slot].actor.root.position
+    origin.y = 1.95
+    const destination = new Vector3(0, court.rimY, basketZ(team))
+    const distance = position.distanceTo(new Vector3(0, 0, destination.z))
+    const window = shotWindow(slot, distance)
+    if (Math.abs(timing - 0.56) > window || distance > 10) destination.x = (slot % 2 ? 1 : -1) * clamp(0.5 + distance * 0.12, 0.5, 3)
+    state.flight = { kind: "shot", origin, target: destination, duration: clamp(0.75 + distance * 0.07, 0.8, 1.6),
+      time: 0, slot, points: distance > court.arc ? 3 : 2 }
+    players[slot].jump = 0.48
+    players[slot].charge = 0
+    state.owner = -1
+    callout = "投篮"
+  }
+
+  function loose(text, toward) {
+    state.owner = -1
+    state.flight = { kind: "loose", origin: ball.clone(), target: ball.clone(), time: 0, duration: 0.46 }
+    if (toward) {
+      target.subVectors(toward, ball).setY(0).setLength(0.57)
+      state.flight.target.add(target)
+    }
+    pickupAfter = elapsed + 0.32
+    callout = text
+  }
+
+  function updateBall(dt) {
+    const flight = state.flight
+    if (flight) {
+      flight.time += dt
+      const t = Math.min(1, flight.time / flight.duration)
+      ball.lerpVectors(flight.origin, flight.target, t)
+      if (flight.kind === "loose") {
+        ball.y = MathUtils.lerp(flight.origin.y, 0.12, t)
+      } else ball.y += Math.sin(t * Math.PI) * (flight.kind === "shot" ? 2.05 : 0.44)
+      return
+    }
+    if (state.owner < 0) return
+    const holder = players[state.owner]
+    holder.actor.hands[1].getWorldPosition(ball)
+    if (!holder.charge) ball.y = MathUtils.lerp(0.13, ball.y, Math.abs(Math.cos(elapsed * 8.5)))
+  }
+
+  function contactBall() {
+    const flight = state.flight
+    for (const [slot, player] of players.entries()) {
+      if (teamOf(slot) === state.attackingTeam) continue
+      const swiping = player.swipe > 0.065 && player.swipe < 0.23
+      const blocking = player.jump > 0.11 && player.jump < 0.47 && flight?.kind === "shot"
+      if (!swiping && !blocking) continue
+      if (!blocking && state.owner < 0 && flight?.kind !== "pass") continue
+      for (const palm of blocking ? player.actor.hands : [player.actor.hands[player.swipeHand]]) {
+        palm.getWorldPosition(hand)
+        if (ballPath.closestPointToPoint(hand, true, closest).distanceToSquared(hand) > 0.25 ** 2) continue
+        if (blocking) { loose("封盖"); return }
+        if (!flight) { loose("掏球", player.actor.root.position); return }
+        acquire(slot)
+        remaining = 24
+        callout = "截传成功"
+        return
+      }
+    }
+  }
+
+  function resolveBall() {
+    const flight = state.flight
+    if (!flight || flight.time < flight.duration) return
+    if (flight.kind === "shot") {
+      const team = teamOf(flight.slot)
+      if (Math.abs(flight.target.x) < 0.18) {
+        scores[team] += flight.points
+        callout = teams[team] + " +" + flight.points
+        if (scores[team] >= 21) winner = team
+        else {
+          loose(callout)
+          nextInbound = 1 - team
+        }
+      } else loose("篮板球")
+      return
+    }
+    if (flight.kind === "pass") {
+      const receiver = players[flight.receiver].actor.root.position
+      if (Math.hypot(receiver.x - ball.x, receiver.z - ball.z) < 1.45) acquire(flight.receiver)
+      else loose("传球落地")
+      return
+    }
+    if (elapsed < pickupAfter) return
+    let nearest = -1
+    let distance = 0.82
+    for (const [slot, { actor }] of players.entries()) {
+      const gap = Math.hypot(actor.root.position.x - ball.x, actor.root.position.z - ball.z)
+      if (gap < distance) { distance = gap; nearest = slot }
+    }
+    if (nearest < 0) return
+    if (teamOf(nearest) !== state.attackingTeam) remaining = 24
+    acquire(nearest)
+    callout = "拿到球权"
+  }
+
+  function pose(player, slot, dt) {
+    const { actor, velocity } = player
+    const defending = teamOf(slot) !== state.attackingTeam
+    const holding = state.owner === slot
+    const speed = velocity.length()
+    actor.root.position.y = player.jump ? 0.72 * roles[slot % positions.length].jump * Math.sin(Math.PI * player.jump / 0.60) : 0
+    actor.rig.position.y = -0.05
+    const focus = defending ? ball : velocity.lengthSq() > 0.4 && !player.charge ? target.copy(actor.root.position).add(velocity)
+      : target.set(0, 0, basketZ(teamOf(slot)))
+    const dx = focus.x - actor.root.position.x
+    const dz = focus.z - actor.root.position.z
+    if (Math.hypot(dx, dz) > 0.08) {
+      const yaw = actor.root.rotation.y
+      const angle = MathUtils.euclideanModulo(Math.atan2(dx, dz) - yaw + Math.PI, Math.PI * 2) - Math.PI
+      actor.root.rotation.y += angle * Math.min(1, dt * 20)
+    }
+    actor.waist.rotation.x = defending ? 0.34 : 0.22
+    for (const [index, arm] of actor.arms.entries()) {
+      const side = index ? 1 : -1
+      const jump = player.jump > 0
+      arm.rotation.set(jump ? -2.48 : holding ? (player.charge ? -1.55 : -0.60) : -0.27, 0,
+        side * (defending && !jump ? 0.94 : 0.2))
+      actor.elbows[index].rotation.x = jump ? -0.18 : -0.38
+      const reaching = index === player.swipeHand && player.swipe > 0.055 && player.swipe < 0.26
+      if (reaching) {
+        actor.torso.worldToLocal(hand.copy(ball)).sub(arm.position).normalize()
+        arm.quaternion.setFromUnitVectors(downArm, hand)
+        actor.elbows[index].rotation.x = -0.10
+      }
+      actor.legs[index].rotation.set(-0.22, 0, side * (defending ? 0.22 : 0.10))
+      actor.knees[index].rotation.set(0.50, 0, 0)
+      actor.feet[index].rotation.set(-0.28, 0, 0)
+    }
+    if (speed > 0.23) {
+      player.stride += speed * dt * strideRadiansPerMeter
+      applyCourtSteps(actor, velocity, player.stride, defending)
+    }
+  }
+  const downArm = new Vector3(0, -1, 0)
+
+  function step(dt, controls) {
+    if (winner !== null) return
+    elapsed += dt
+    if (nextInbound !== null) {
+      updateBall(dt)
+      if (state.flight.time >= state.flight.duration) inboundTo(nextInbound, true)
+      return
+    }
+    if (inbound > 0) {
+      inbound -= dt
+      players.forEach((player, slot) => pose(player, slot, dt))
+      updateBall(dt)
+      return
+    }
+    remaining -= dt
+    if (remaining <= 0 && state.flight?.kind !== "shot") {
+      callout = "进攻超时"
+      inboundTo(1 - state.attackingTeam)
+      return
+    }
+    lastBall.copy(ball)
+    players.forEach((player, slot) => { player.human = Boolean(controls[slot]) })
+    for (const [slot, player] of players.entries()) {
+      const control = controls[slot]
+      const position = player.actor.root.position
+      player.start.copy(position)
+      player.sprint = Math.max(0, player.sprint - dt)
+      player.swipe = Math.max(0, player.swipe - dt)
+      player.jump = Math.max(0, player.jump - dt)
+      player.cooldown = Math.max(0, player.cooldown - dt)
+      const holding = state.owner === slot
+      const decision = control ? null : teamAI(state, player, slot, target, dt)
+      if (control) player.velocity.set(control.x, 0, control.z).clampLength(0, 1)
+      else player.velocity.subVectors(target, position).setY(0).clampLength(0, 1)
+      if (!player.cooldown && (control?.taps.has("sprint"))) { player.sprint = 0.28; player.cooldown = 0.8 }
+      player.velocity.multiplyScalar((control ? runSpeed : 4.05) * roles[slot % positions.length].speed * (player.sprint ? 1.5 : 1))
+      if (holding) {
+        player.heldFor += dt
+        if (control?.held || control?.taps.has("jump")) player.charge += dt
+        if (decision === "shoot" || (player.charge > 0 && (control?.up || player.charge >= 0.95))) {
+          launchShot(slot, decision === "shoot" ? 0.56 + (Math.random() - 0.5) * 0.47 : player.charge)
+        } else if (decision === "pass" || control?.taps.has("pass")) {
+          launchPass(slot, control?.passDirection)
+          if (state.owner !== slot) player.charge = 0
+        }
+        if (player.charge) player.velocity.set(0, 0, 0)
+      } else if (teamOf(slot) !== state.attackingTeam) {
+        if (!player.cooldown && (decision === "steal" || control?.taps.has("steal"))) {
+          player.swipe = 0.32
+          player.cooldown = 0.62
+          player.swipeHand = player.actor.hands[0].getWorldPosition(hand).distanceToSquared(ball) <
+            player.actor.hands[1].getWorldPosition(closest).distanceToSquared(ball) ? 0 : 1
+        } else if (!player.cooldown && control?.taps.has("jump")) {
+          player.jump = 0.60
+          player.cooldown = 0.78
+        }
+      }
+    }
+    for (const [slot, player] of players.entries()) {
+      const position = player.actor.root.position
+      position.addScaledVector(player.velocity, dt)
+      for (const [index, other] of players.entries()) {
+        if (slot === index) continue
+        const obstacle = other.actor.root.position
+        target.subVectors(position, obstacle).setY(0)
+        if (target.lengthSq() < 0.74 ** 2 && target.lengthSq() > 0.000001) {
+          position.x = obstacle.x + target.setLength(0.74).x
+          position.z = obstacle.z + target.z
+        }
+      }
+      position.x = clamp(position.x, -laneWidth, laneWidth)
+      position.z = clamp(position.z, -endLine, endLine)
+      player.velocity.subVectors(position, player.start).setY(0).divideScalar(dt)
+      pose(player, slot, dt)
+    }
+    updateBall(dt)
+    ballPath.set(lastBall, ball)
+    contactBall()
+    resolveBall()
+  }
+
+  return {
+    start() { scores = [0, 0]; winner = null; callout = ""; elapsed = 0; inboundTo(0) },
+    step, passTarget,
+    state: () => ({ scores, winner, owner: state.owner, attackingTeam: state.attackingTeam, remaining, callout,
+      charge: state.owner >= 0 ? players[state.owner].charge : 0,
+      window: state.owner >= 0 ? shotWindow(state.owner, players[state.owner].actor.root.position.distanceTo(
+        target.set(0, 0, basketZ(state.attackingTeam)))) : 0 }),
+  }
+}

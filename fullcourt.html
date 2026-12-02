@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>全场 5v5</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="importmap">
+    {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.185.1/examples/jsm/"}}
+  </script>
+</head>
+<body class="fullcourt">
+  <main id="arena" aria-label="全场篮球场"></main>
+  <header class="scoreboard" hidden>
+    <h1>全场 5v5</h1>
+    <div><span>蓝队</span><strong id="blue-score">0</strong></div>
+    <div><span>红队</span><strong id="red-score">0</strong></div>
+    <div><span>进攻时间</span><strong id="clock">24.0</strong></div>
+    <div><span id="role"></span><strong id="play-state"></strong></div>
+  </header>
+  <div id="callout" role="status"></div>
+  <div id="meter" hidden><span>投篮时机</span><div class="track"><i class="green"></i><i id="needle"></i></div></div>
+  <section id="menu">
+    <div class="fullcourt-panel">
+      <h2>全场 5v5</h2>
+      <p id="full-status" role="status">双篮筐，先到 21 分获胜。</p>
+      <div id="full-entry">
+        <button id="full-create" type="button">创建全场房间</button>
+        <form id="full-join">
+          <label for="full-code">房间码</label>
+          <input id="full-code" name="room" maxlength="6" pattern="[0-9A-Fa-f]{6}" required>
+          <button type="submit">加入</button>
+        </form>
+      </div>
+      <div id="full-lobby" hidden>
+        <label for="full-invite">邀请链接</label>
+        <div class="full-invite-row"><input id="full-invite" type="url" readonly><button id="full-copy" type="button">复制</button></div>
+        <div id="full-roster"></div>
+        <button id="full-start" type="button" hidden>开始比赛</button>
+        <button id="full-rematch" type="button" hidden>回到选位</button>
+      </div>
+      <a href="./" class="fullcourt-link">回半场首页</a>
+    </div>
+  </section>
+  <button type="button" id="full-exit" hidden>离开房间</button>
+  <footer><span><kbd>WASD</kbd> 移动</span><span><kbd>P</kbd> 自动传球 · 方向 + P 定向传球</span><span><kbd>J</kbd> 掏球 / 截传</span><span><kbd>空格</kbd> 蓄力投篮 / 盖帽</span><span><kbd>L</kbd> 加速</span></footer>
+  <div class="touch-controls"><span>左半屏拖动</span><button id="full-touch-pass">传球</button><button id="full-touch-steal">抢断</button><button id="full-touch-jump">投篮 / 盖帽</button><button id="full-touch-sprint">加速</button></div>
+  <script type="module" src="./basketball-fullcourt-client.js"></script>
+</body>
+</html>
