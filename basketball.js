@@ -63,6 +63,7 @@ const matchInput = Object.create(input)
 matchInput.move = new THREE.Vector2()
 const match = createBasketballMatch({ player, robot, ball, input: matchInput, onDunkImpact: playDunkImpact })
 const cameraMove = new THREE.Vector2()
+const immediateKeys = new Set(["Space", "KeyJ", "KeyK", "TouchBetween", "TouchSpin"])
 
 function movementFor(defending) {
   if (!firstPerson || !defending) return input.move
@@ -84,12 +85,12 @@ for (const [button, code] of [[ui.dash, "TouchDash"], [ui.between, "TouchBetween
   button.addEventListener("pointerdown", (event) => {
     button.setPointerCapture(event.pointerId)
     input.press(code)
-    if (code === "Space" && mode === "online") rooms.flushInput()
+    if (mode === "online" && immediateKeys.has(code)) rooms.flushInput()
   })
   for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
     button.addEventListener(type, () => {
       input.release(code)
-      if (code === "Space" && mode === "online") rooms.flushInput()
+      if (mode === "online" && immediateKeys.has(code)) rooms.flushInput()
     })
   }
 }
@@ -199,10 +200,10 @@ function roomChanged({ status, reason, code, rematchReady }) {
 }
 
 const rooms = createOnlineRooms({ input, player, opponent, ball, movementFor, onChange: roomChanged })
-// Transmit shot and block button edges immediately, even if WebGL is busy.
+// Transmit timed action edges immediately, even if WebGL is busy.
 for (const type of ["keydown", "keyup"]) {
   window.addEventListener(type, (event) => {
-    if (mode === "online" && event.code === "Space" && !event.repeat) rooms.flushInput()
+    if (mode === "online" && immediateKeys.has(event.code) && !event.repeat) rooms.flushInput()
   })
 }
 engine.onLateUpdate(rooms.clearInputEdges)

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url"
 import { Group, Vector2 } from "three"
 import { WebSocketServer, WebSocket } from "ws"
 import { createBasketballMatch } from "./basketball-match.js"
-import { actions, packPose, poseNodes } from "./basketball-wire.js"
+import { actions, heldDribbleActions, packPose, poseNodes } from "./basketball-wire.js"
 import { makeBall, makePlayer } from "./court.js"
 
 const root = fileURLToPath(new URL(".", import.meta.url))
@@ -68,23 +68,30 @@ function newControls() {
   const pressed = new Set()
   const released = new Set()
   let holding = false
+  let holdingDribble = 0
   return {
     move: new Vector2(),
     pressed: (key) => pressed.has(key),
     released: (key) => released.has(key),
-    down: (key) => key === "jump" && holding,
+    down(key) {
+      if (key === "jump") return holding
+      const index = heldDribbleActions.indexOf(key)
+      return index >= 0 && Boolean(holdingDribble & (1 << index))
+    },
     endFrame() { pressed.clear(); released.clear() },
-    reset() { this.endFrame(); this.move.set(0, 0); holding = false },
+    reset() { this.endFrame(); this.move.set(0, 0); holding = false; holdingDribble = 0 },
     receive(message) {
-      const { x, z, held, taps, up } = message
+      const { x, z, held, taps, up, heldDribble = 0 } = message
       if (!Number.isFinite(x) || !Number.isFinite(z) || typeof held !== "boolean" ||
-          !Number.isInteger(taps) || taps < 0 || taps >= 2 ** actions.length || typeof up !== "boolean") return
+          !Number.isInteger(taps) || taps < 0 || taps >= 2 ** actions.length || typeof up !== "boolean" ||
+          !Number.isInteger(heldDribble) || heldDribble < 0 || heldDribble >= 2 ** heldDribbleActions.length) return
       this.move.set(Math.max(-1, Math.min(1, x)), Math.max(-1, Math.min(1, z))).clampLength(0, 1)
       for (const [index, action] of actions.entries()) {
         if (taps & (1 << index)) pressed.add(action)
       }
       if (up || (holding && !held)) released.add("jump")
       holding = held
+      holdingDribble = heldDribble
     },
   }
 }

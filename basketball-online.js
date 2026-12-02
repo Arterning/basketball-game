@@ -1,5 +1,5 @@
 import * as THREE from "three"
-import { actions, poseNodes } from "./basketball-wire.js"
+import { actions, heldDribbleActions, poseNodes } from "./basketball-wire.js"
 
 export function createOnlineRooms({ input, player, opponent, ball, movementFor, onChange }) {
   let socket = null
@@ -108,12 +108,13 @@ export function createOnlineRooms({ input, player, opponent, ball, movementFor, 
     const x = Math.round(move.x * 1000) / 1000
     const z = Math.round(move.y * 1000) / 1000
     const held = input.down("jump")
-    const key = [x, z, held].join()
+    const heldDribble = heldDribbleActions.reduce((bits, action, index) => bits | (input.down(action) ? 1 << index : 0), 0)
+    const key = [x, z, held, heldDribble].join()
     const edges = actions.reduce((bits, action, index) => bits | (input.pressed(action) ? 1 << index : 0), 0)
     const taps = edges & ~sentTaps
     const up = input.released("jump") && !sentUp
     if (taps || up || key !== lastInput || now - lastSend > 100) {
-      send({ type: "input", x, z, held, taps, up })
+      send({ type: "input", x, z, held, taps, up, heldDribble })
       lastInput = key
       lastSend = now
       sentTaps |= taps
