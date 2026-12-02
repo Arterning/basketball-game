@@ -5,6 +5,8 @@ const shinLength = 0.414
 const stance = 0.57
 const strideLength = 0.86
 
+export const runSpeed = 4.95
+export const sprintSpeed = 10.7
 export const strideRadiansPerMeter = Math.PI / strideLength
 
 const ankle = new THREE.Vector3()
@@ -44,7 +46,7 @@ export function applyCourtSteps(actor, velocity, cycle, defending) {
   const yaw = actor.root.rotation.y
   const x = (velocity.x * Math.cos(yaw) - velocity.z * Math.sin(yaw)) / speed
   const z = (velocity.x * Math.sin(yaw) + velocity.z * Math.cos(yaw)) / speed
-  const sprint = THREE.MathUtils.smoothstep(speed, 4.35, 8.2)
+  const sprint = THREE.MathUtils.smoothstep(speed, runSpeed, sprintSpeed)
   const intensity = THREE.MathUtils.smoothstep(speed, 0.3, 3.6)
   const reach = (defending ? 0.32 : 0.38 + 0.07 * sprint) * intensity
   const lift = (defending ? 0.13 : 0.21 + 0.07 * sprint) * intensity
