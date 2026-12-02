@@ -381,7 +381,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
 
   function timingWindow(contest = shotContest()) {
     const range = clamp(basketDistance() / 11, 0, 1)
-    return THREE.MathUtils.lerp(0.155, 0.032, range) * (1 - 0.52 * contest) * difficulty.shotWindow
+    return THREE.MathUtils.lerp(0.0775, 0.016, range) * (1 - 0.52 * contest) * difficulty.shotWindow
   }
 
   function inDunkZone() {
