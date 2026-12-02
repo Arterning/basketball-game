@@ -17,6 +17,8 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
   let callout = ""
   const clockDuration = 12
   const defenderRunSpeed = 5.15
+  const bodyRadius = 0.72
+  const frontGuardRadius = 0.96
   const maxCharge = 0.94
   const ideal = 0.57
   const gravity = 10.5
@@ -30,6 +32,8 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
   const dashDirection = new THREE.Vector3()
   const playerVelocity = new THREE.Vector3()
   const robotVelocity = new THREE.Vector3()
+  const attackStart = new THREE.Vector3()
+  const defenseStart = new THREE.Vector3()
   const moveForward = new THREE.Vector3()
   const moveSide = new THREE.Vector3()
   const betweenFeet = new THREE.Vector3()
@@ -632,6 +636,38 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
     if (gap > 0.001) position.addScaledVector(delta, Math.min(distance, gap) / gap)
   }
 
+  function guardRadius(attacker, defender, guarding) {
+    if (!guarding) return bodyRadius
+    const hoopX = rim.x - attacker.x
+    const hoopZ = rim.z - attacker.z
+    const gapX = defender.x - attacker.x
+    const gapZ = defender.z - attacker.z
+    const lengths = Math.hypot(hoopX, hoopZ) * Math.hypot(gapX, gapZ)
+    if (!lengths) return bodyRadius
+    const alignment = (hoopX * gapX + hoopZ * gapZ) / lengths
+    return THREE.MathUtils.lerp(bodyRadius, frontGuardRadius, THREE.MathUtils.smoothstep(alignment, 0.05, 0.65))
+  }
+
+  function stopAtBody(position, start, obstacle, radius) {
+    if (position.x === start.x && position.z === start.z) return
+    const startX = start.x - obstacle.x
+    const startZ = start.z - obstacle.z
+    // Allow existing close contact, but stop movement that deepens it.
+    const clearance = Math.min(radius, Math.hypot(startX, startZ) || bodyRadius)
+    delta.subVectors(position, obstacle).setY(0)
+    if (delta.x * startX + delta.z * startZ < 0) delta.set(startX, 0, startZ)
+    else if (delta.lengthSq() >= clearance ** 2) return
+    if (delta.lengthSq() < 0.0000001) delta.set(0, 0, 1)
+    delta.setLength(clearance)
+    position.x = obstacle.x + delta.x
+    position.z = obstacle.z + delta.z
+  }
+
+  function spreadGuardArms(actor, index, side) {
+    actor.arms[index].rotation.set(-0.28, 0, side * 0.96)
+    actor.elbows[index].rotation.x = -0.30
+  }
+
   function updateHumanDefender(dt) {
     const controls = humanInputs[1 - attackSeat]
     const position = robot.root.position
@@ -647,17 +683,13 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
 
     const speed = defend === "guard" ? defenderRunSpeed : 2.8
     robotVelocity.set(controls.move.x * speed, 0, controls.move.y * speed)
+    defenseStart.copy(position)
     position.addScaledVector(robotVelocity, dt)
     if (defend === "steal") stepTowardStealBall(position, 2.6 * dt)
-    delta.subVectors(position, target).setY(0)
-    if (delta.lengthSq() < 0.72 ** 2) {
-      if (delta.lengthSq() < 0.00001) delta.set(0, 0, -1)
-      delta.normalize()
-      position.x = target.x + delta.x * 0.72
-      position.z = target.z + delta.z * 0.72
-    }
+    stopAtBody(position, defenseStart, target, guardRadius(target, position, defend === "guard"))
     position.x = clamp(position.x, -court.width / 2, court.width / 2)
     position.z = clamp(position.z, -court.length / 2, court.length / 2)
+    robotVelocity.subVectors(position, defenseStart).setY(0).divideScalar(dt || 1)
     robotStride += robotVelocity.length() * dt * strideRadiansPerMeter
     face(robot, target.x, target.z)
   }
@@ -873,9 +905,14 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
       robot.arms[i].rotation.x = defend === "block" ? (jumping ? -2.42 : -1.1)
         : defend === "steal" ? (defendTime >= stealReadyAt ? -1.37 : -0.58) : -0.35
       if (robotRunning && !playerAttacks && i !== robotBallHand) robot.arms[i].rotation.x -= side * shuffle * 0.38
-      if (post && defend === "guard") robot.arms[i].rotation.x = -0.72 - 0.30 * postEffort
       robot.arms[i].rotation.z = side * (defend === "block" ? 0.17 : 0.45)
       robot.elbows[i].rotation.x = defend === "block" ? -0.19 : defend === "steal" && defendTime >= stealReadyAt ? -0.15 : -0.52
+      if (playerAttacks && defend === "guard") {
+        spreadGuardArms(robot, i, side)
+        if (post) robot.arms[i].rotation.x = -0.72 - 0.30 * postEffort
+      } else if (!playerAttacks && !playerDefense) {
+        spreadGuardArms(player, i, side)
+      }
     }
     if (playerRunning) applyCourtSteps(player, playerVelocity, stride, !playerAttacks)
     if (robotRunning) applyCourtSteps(robot, robotVelocity, robotStride, playerAttacks)
@@ -966,9 +1003,15 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
     const position = player.root.position
     const speed = playerDefense ? 2.8 : defenderRunSpeed
     playerVelocity.set(input.move.x * speed, 0, input.move.y * speed)
+    defenseStart.copy(position)
     position.addScaledVector(playerVelocity, dt)
     position.x = clamp(position.x, -court.width / 2 + 0.3, court.width / 2 - 0.3)
     position.z = clamp(position.z, -court.length / 2 + 0.3, court.length / 2 - 0.3)
+    if (phase === "play") {
+      const attacker = robot.root.position
+      stopAtBody(position, defenseStart, attacker, guardRadius(attacker, position, !playerDefense))
+    }
+    playerVelocity.subVectors(position, defenseStart).setY(0).divideScalar(dt || 1)
     stride += playerVelocity.length() * dt * strideRadiansPerMeter
     face(player, robot.root.position.x, robot.root.position.z)
   }
@@ -1050,18 +1093,17 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
         waypoint.set(lane, 0, rim.z + 1.7)
         delta.subVectors(waypoint, attacker).setY(0).normalize()
         robotVelocity.copy(delta).multiplyScalar(3.55 * Math.sqrt(difficulty.speed))
+        attackStart.copy(attacker)
         attacker.addScaledVector(robotVelocity, dt)
-        robotStride += robotVelocity.length() * dt * strideRadiansPerMeter
+        stopAtBody(attacker, attackStart, defender, guardRadius(attackStart, defender, !playerDefense))
       }
-    }
-    delta.subVectors(attacker, defender).setY(0)
-    if (delta.lengthSq() < 0.74 ** 2) {
-      if (delta.lengthSq() < 0.00001) delta.set(0, 0, 1)
-      attacker.x = defender.x + delta.normalize().x * 0.74
-      attacker.z = defender.z + delta.z * 0.74
     }
     attacker.x = clamp(attacker.x, -court.width / 2 + 0.24, court.width / 2 - 0.24)
     attacker.z = clamp(attacker.z, -court.length / 2 + 0.24, court.length / 2 - 0.24)
+    if (robotGather === 0) {
+      robotVelocity.subVectors(attacker, attackStart).setY(0).divideScalar(dt || 1)
+      robotStride += robotVelocity.length() * dt * strideRadiansPerMeter
+    }
     chasing = robotGather === 0 && robotVelocity.lengthSq() > 0.1
     face(robot, 0, rim.z)
 
@@ -1155,8 +1197,16 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
     }
     const action = takeChainedAction()
     postProtected = false
-    advancePlayer(dt, elapsed, action)
     const position = player.root.position
+    if (humanInputs) attackStart.copy(position)
+    advancePlayer(dt, elapsed, action)
+    if (humanInputs && !post && playerVelocity.lengthSq() > 0) {
+      const defender = robot.root.position
+      stride -= playerVelocity.length() * dt * strideRadiansPerMeter
+      stopAtBody(position, attackStart, defender, guardRadius(attackStart, defender, defend === "guard"))
+      playerVelocity.subVectors(position, attackStart).setY(0).divideScalar(dt || 1)
+      stride += playerVelocity.length() * dt * strideRadiansPerMeter
+    }
     const previousYaw = player.root.rotation.y
     if (post) {
       face(player, 0, rim.z)
