@@ -109,6 +109,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
   let crossover = null
   let post = null
   let postProtected = false
+  let idleBallTime = 0
   let lastLateral = 0
   let lastLateralAt = -Infinity
   let bounceStarted = 0
@@ -142,6 +143,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
     ballSide = 1
     crossover = post = null
     postProtected = false
+    idleBallTime = 0
     lastLateral = 0
     lastLateralAt = -Infinity
     bounceStarted = 0
@@ -521,7 +523,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
   }
 
   function canStealDribble(elapsed) {
-    if (charge || fake || dribble || isProtectingBall()) return false
+    if (charge || fake || dribble || postProtected) return false
     const angle = player.root.rotation.y
     const x = robot.root.position.x - player.root.position.x
     const z = robot.root.position.z - player.root.position.z
@@ -533,6 +535,12 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
     }
 
     if (defenderSide * ballSide < 0.18 || (post && defenderFront < 0.40)) return false
+    if (!post && isProtectingBall()) {
+      const ballX = ball.position.x - player.root.position.x
+      const ballZ = ball.position.z - player.root.position.z
+      // A held ball remains exposed on its own side of the player's body.
+      return x * ballX + z * ballZ > 0.58 * Math.hypot(x, z) * Math.hypot(ballX, ballZ)
+    }
     const hand = player.hands[ballSide < 0 ? 0 : 1]
     hand.getWorldPosition(dribblePalm)
     return ball.position.y < dribblePalm.y - 0.14
@@ -589,13 +597,11 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
     defendCooldown = seconds + 0.45
   }
 
-  function circlePostPlayer(dt) {
+  function circleBallHandler(dt, target, radius = 0.90) {
     const defender = robot.root.position
     const playerPos = player.root.position
     delta.set(defender.x - playerPos.x, 0, defender.z - playerPos.z)
-    const radius = 0.90
     const angle = Math.atan2(delta.x, delta.z)
-    const target = player.root.rotation.y + ballSide * 0.56
     const speed = 2.25 * difficulty.speed
     const step = clamp(angleDelta(angle, target), -speed * dt / radius, speed * dt / radius)
     const distance = THREE.MathUtils.lerp(delta.length(), radius, 1 - Math.exp(-8 * dt))
@@ -656,11 +662,15 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
     if (phase !== "play" && defend === "steal") recover(0.68)
     const oldX = position.x
     const oldZ = position.z
+    const holdingStill = phase === "play" && !post && !charge && !fake && !dribble && isProtectingBall()
+    idleBallTime = holdingStill ? idleBallTime + dt : 0
     const canTrack = defend === "guard" && recovery <= 0 && elapsed >= reactionUntil
     const windingUp = defend === "steal" && defendTime < stealReadyAt
     if (phase === "play" && (canTrack || windingUp)) {
       if (post && dt > 0) {
-        circlePostPlayer(dt)
+        circleBallHandler(dt, player.root.rotation.y + ballSide * 0.56)
+      } else if (idleBallTime > 0.95 && dt > 0 && space() < 2.65) {
+        circleBallHandler(dt, Math.atan2(ball.position.x - playerPos.x, ball.position.z - playerPos.z) + ballSide * 0.59, 1.06)
       } else {
         toRim.set(-playerPos.x, 0, rim.z - playerPos.z).normalize()
         delta.set(position.x - playerPos.x, 0, position.z - playerPos.z)
@@ -685,7 +695,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
         if (bites || (charge > 0.21 && space() < 1.72 * difficulty.armLength)) {
           beginDefense("block")
           if (bites) callout = "骗起防守！"
-        } else if (canStealDribble(elapsed) && space() < 1.24 &&
+        } else if ((!holdingStill || idleBallTime > 0.95) && canStealDribble(elapsed) && space() < 1.24 &&
             Math.hypot(ball.position.x - position.x, ball.position.z - position.z) < 1.45) {
           beginDefense("steal")
         }
@@ -695,7 +705,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
       robotVelocity.multiplyScalar(Math.exp(-12 * dt))
     }
     if (defend === "steal") {
-      stepTowardStealBall(position, 2.2 * difficulty.speed * dt)
+      stepTowardStealBall(position, (holdingStill ? 1.1 : 2.2 * difficulty.speed) * dt)
     } else if (defend === "block") {
       if (defendTime >= 0.72) {
         recover(0.48)
@@ -711,7 +721,8 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
       const gap = delta.length()
       if (gap < 0.72) {
         if (gap < 0.001) delta.set(0, 0, -1)
-        playerPos.addScaledVector(delta.normalize(), gap - 0.72)
+        if (holdingStill) position.addScaledVector(delta.normalize(), 0.72 - gap)
+        else playerPos.addScaledVector(delta.normalize(), gap - 0.72)
       }
     }
     robotStride += Math.hypot(position.x - oldX, position.z - oldZ) * 4
@@ -761,6 +772,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
     const defenderCrouch = 1 - THREE.MathUtils.smoothstep(robot.root.position.y, 0, 0.24)
     robot.waist.rotation.x = defenderCrouch * (defend === "steal" ? 0.48 : 0.39)
     robot.waist.rotation.z = defenderCrouch * clamp(-lateralShuffle * 0.043, -0.22, 0.22)
+    const lowReach = defend === "steal" && !post && isProtectingBall() ? 1 : 0
     const shuffling = postEffort > 0 || robotVelocity.lengthSq() > 0.12
     for (let i = 0; i < 2; i++) {
       const side = i === 0 ? -1 : 1
@@ -833,7 +845,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
       const shuffle = shuffling ? Math.sin(robotStride) : 0
       robot.legs[i].rotation.x = -0.13 - 0.69 * defenderCrouch + (chasing ? side * shuffle * 0.48 : 0)
       robot.legs[i].rotation.z = defenderCrouch * (side * 0.35 + (chasing ? 0 : shuffle * 0.14))
-      robot.knees[i].rotation.x = 0.23 + defenderCrouch * (1.20 + Math.max(0, side * shuffle) * 0.23)
+      robot.knees[i].rotation.x = 0.23 + defenderCrouch * (1.20 + 0.32 * lowReach + Math.max(0, side * shuffle) * 0.23)
       robot.feet[i].rotation.x = -(robot.legs[i].rotation.x + robot.knees[i].rotation.x)
       robot.feet[i].rotation.z = -robot.legs[i].rotation.z * 0.78
       robot.arms[i].rotation.x = defend === "block" ? (jumping ? -2.42 : -1.1)
