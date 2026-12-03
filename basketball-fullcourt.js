@@ -351,7 +351,7 @@ export function createFullcourt(actors, ballObject) {
       if (control) player.velocity.set(control.x, 0, control.z).clampLength(0, 1)
       else player.velocity.subVectors(target, position).setY(0).clampLength(0, 1)
       const roleSpeed = roles[slot % positions.length].speed
-      player.velocity.multiplyScalar((control ? runSpeed : 4.05) * roleSpeed)
+      player.velocity.multiplyScalar((control || decision === "press" ? runSpeed : 4.05) * roleSpeed)
       const sprint = control?.taps.has("sprint") && !player.sprintCooldown && !player.charge
       if (sprint) {
         finishDribble(player)

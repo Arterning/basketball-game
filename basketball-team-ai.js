@@ -105,7 +105,15 @@ export function teamAI(state, player, slot, aim, dt, elapsed, inboundTeam) {
 
   const spot = formationSpot(team, role, false)
   const enteredHalf = progress < -0.15
-  if (enteredHalf && handler) {
+  if (handler && progress >= -2.8) {
+    // Keep the matchup through midcourt so a single defender picks up the ball.
+    const matchup = players[team * positions.length + owner % positions.length]
+    if (player === matchup) {
+      aim.set(threat.x, 0, threat.z - direction * 0.88)
+      if (player.cooldown <= 0 && position.distanceTo(threat) < 1.12 && Math.random() < dt * 0.95) return "steal"
+      return "press"
+    }
+  } else if (enteredHalf && handler) {
     const defenders = players.filter((other, index) => teamOf(index) === team && !other.human)
     const primary = defenders.reduce((nearest, other) => !nearest ||
       other.actor.root.position.distanceToSquared(threat) < nearest.actor.root.position.distanceToSquared(threat) ? other : nearest, null)
