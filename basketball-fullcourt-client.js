@@ -179,6 +179,7 @@ elements["full-rematch"].addEventListener("click", () => send({ type: "rematch" 
 elements["full-exit"].addEventListener("click", () => { send({ type: "leave" }); reset("已离开房间") })
 
 engine.onUpdate((dt) => {
+  if (lobby?.status === "finished" && snapshot) scene.frame(snapshot, lobby.slot, dt)
   if (lobby?.status !== "playing" || !snapshot) {
     elements.meter.hidden = elements["dunk-hint"].hidden = true
     return

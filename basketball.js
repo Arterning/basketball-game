@@ -2,7 +2,7 @@ import * as THREE from "three"
 import { createBasketballMatch } from "./basketball-match.js"
 import { createOnlineRooms } from "./basketball-online.js"
 import { createEngine } from "./engine/engine.js"
-import { createShake } from "./engine/animation.js"
+import { createDunkEffects } from "./basketball-dunk-effects.js"
 import { createParticles, shockwave } from "./engine/particles.js"
 import { createInput } from "./engine/input.js"
 import { buildCourt, court, makeBall, makePlayer } from "./court.js"
@@ -42,28 +42,16 @@ const cameraGoal = new THREE.Vector3()
 const look = new THREE.Vector3()
 let firstPerson = false
 let cameraChanged = true
-const sparks = createParticles(engine, { max: 180, gravity: -9 })
+const dunkEffects = createDunkEffects(engine)
 const sprintSparks = createParticles(engine, { max: 100, gravity: -3 })
 const sprintPrevious = new THREE.Vector3()
 const sprintOrigin = new THREE.Vector3()
 const sprintTrailDirection = new THREE.Vector3()
 let sprintActor = null
 let wasSprinting = false
-const impactLight = new THREE.PointLight("#ff8a30", 0, 5)
-impactLight.position.copy(rim)
-engine.add(impactLight)
-const shakeOffset = new THREE.Object3D()
-const dunkShake = createShake(shakeOffset, { decay: 13, frequency: 44 })
-const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)")
-
 function playDunkImpact() {
-  sparks.burst(rim, { count: 70, color: "#ff9a28", speed: 7, size: 0.15, lifetime: 0.54 })
-  sparks.burst(rim, { count: 36, color: "#fff1be", speed: 5, size: 0.11, lifetime: 0.39 })
-  shockwave(engine, rim, { color: "#ffad53", from: 0.30, to: 2.5, duration: 0.40, thickness: 0.09 })
-  impactLight.intensity = 24
-  if (!reducedMotion.matches) dunkShake.add(firstPerson ? 0.04 : 0.13)
+  dunkEffects.impact(rim, firstPerson ? 0.04 : 0.13)
 }
-
 
 function updateSprintEffect(actor, active, dt, snapped) {
   const position = actor.root.position
@@ -167,9 +155,7 @@ function updateCamera(dt, defending, opponentView) {
     look.set(position.x * 0.42, 0.85, (position.z + rim.z) * 0.5)
   }
   engine.camera.lookAt(look)
-  shakeOffset.position.set(0, 0, 0)
-  dunkShake.update(dt)
-  engine.camera.position.add(shakeOffset.position)
+  dunkEffects.shakeCamera(engine.camera, dt)
   cameraChanged = false
 }
 
@@ -325,7 +311,6 @@ function applyHud(state, defending, seat) {
 
 engine.onUpdate((dt, elapsed) => {
   if (input.pressed("camera")) setCameraMode(!firstPerson)
-  impactLight.intensity *= Math.exp(-12 * dt)
   if (mode === "home") {
     net.update(dt, netPreviousBall, null)
     updateCamera(dt, false, robot)

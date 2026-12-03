@@ -1,9 +1,13 @@
 import * as THREE from "three"
 import { buildCourt, court, makeBall, makePlayer } from "./court.js"
-import { positions, teams, teamOf, heightScaleFor } from "./basketball-team-ai.js"
+import { positions, teams, teamOf, heightScaleFor, basketZ } from "./basketball-team-ai.js"
 import { poseNodes } from "./basketball-wire.js"
 
+import { createDunkEffects } from "./basketball-dunk-effects.js"
+
 export function createFullcourtScene(engine) {
+  const dunkEffects = createDunkEffects(engine)
+  const rims = teams.map((_, team) => new THREE.Vector3(0, court.rimY, basketZ(team)))
   const nets = teams.map((_, index) => {
     const half = new THREE.Group()
     half.position.z = index === 0 ? -court.length / 2 : court.length / 2
@@ -36,11 +40,13 @@ export function createFullcourtScene(engine) {
   const point = new THREE.Vector3()
   const orientation = new THREE.Quaternion()
   const cameraTarget = new THREE.Vector3()
+  const cameraPosition = new THREE.Vector3()
   const look = new THREE.Vector3()
   const previous = new THREE.Vector3()
   const localBall = new THREE.Vector3()
   const localPrevious = new THREE.Vector3()
   let matchId
+  let shownDunk = 0
 
   function frame(snapshot, slot, dt) {
     if (!snapshot || slot < 0) return
@@ -67,12 +73,20 @@ export function createFullcourtScene(engine) {
         net.update(dt, localPrevious, localBall)
       }
     }
+    const impact = snapshot.state.dunkImpact
+    if (first) shownDunk = impact?.count ?? 0
+    else if (impact && impact.count !== shownDunk) {
+      shownDunk = impact.count
+      dunkEffects.impact(rims[impact.team])
+    }
     const side = teamOf(slot) === 0 ? 1 : -1
     const player = actors[slot].root.position
     cameraTarget.set(player.x * 0.54, 10.5, player.z + 9 * side)
     look.set(player.x * 0.54, 0.4, player.z - 3.5 * side)
-    engine.camera.position.lerp(cameraTarget, first ? 1 : 1 - Math.exp(-6 * dt))
+    cameraPosition.lerp(cameraTarget, first ? 1 : 1 - Math.exp(-6 * dt))
+    engine.camera.position.copy(cameraPosition)
     engine.camera.lookAt(look)
+    dunkEffects.shakeCamera(engine.camera, dt)
   }
   return { frame }
 }

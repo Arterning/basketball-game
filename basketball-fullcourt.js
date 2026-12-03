@@ -33,6 +33,8 @@ export function createFullcourt(actors, ballObject) {
   let remaining = 24
   let scores = [0, 0]
   let winner = null
+  let dunkImpact = null
+  let dunkCount = 0
   let callout = ""
   let pickupAfter = 0
   let inbound = 0
@@ -345,7 +347,10 @@ export function createFullcourt(actors, ballObject) {
       if (Math.abs(flight.target.x) < 0.18) {
         scores[team] += flight.points
         callout = flight.kind === "dunk" ? "双手暴扣 · " + teams[team] + " +2" : teams[team] + " +" + flight.points
-        if (flight.kind === "dunk") landDunker(flight.slot)
+        if (flight.kind === "dunk") {
+          landDunker(flight.slot)
+          dunkImpact = { count: ++dunkCount, team }
+        }
         if (scores[team] >= 21) winner = team
         else {
           loose(callout)
@@ -550,9 +555,9 @@ export function createFullcourt(actors, ballObject) {
   }
 
   return {
-    start() { scores = [0, 0]; winner = null; callout = ""; elapsed = 0; inboundTo(0) },
+    start() { scores = [0, 0]; winner = dunkImpact = null; dunkCount = 0; callout = ""; elapsed = 0; inboundTo(0) },
     step, passTarget,
-    state: () => ({ scores, winner, owner: state.owner, attackingTeam: state.attackingTeam, remaining, callout, inbounding: Boolean(restart),
+    state: () => ({ scores, winner, dunkImpact, owner: state.owner, attackingTeam: state.attackingTeam, remaining, callout, inbounding: Boolean(restart),
       dunkReady: state.owner >= 0 && !restart && inFullcourtDunkZone(players[state.owner].actor.root.position, state.attackingTeam),
       charge: state.owner >= 0 ? players[state.owner].charge : 0,
       window: state.owner >= 0 ? shotWindow(state.owner, players[state.owner].actor.root.position.distanceTo(

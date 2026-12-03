@@ -13,7 +13,7 @@ import { makeBall, makePlayer } from "./court.js"
 const root = fileURLToPath(new URL(".", import.meta.url))
 const vendor = resolve(root, "node_modules/three")
 const staticFiles = new Set(["index.html", "style.css", "report.js", "basketball.js", "court.js",
-  "net.js", "basketball-gait.js", "basketball-dribble.js", "basketball-match.js", "basketball-online.js", "basketball-wire.js", "welcome.js",
+  "net.js", "basketball-gait.js", "basketball-dribble.js", "basketball-dunk-effects.js", "basketball-match.js", "basketball-online.js", "basketball-wire.js", "welcome.js",
   "fullcourt.html", "basketball-fullcourt-client.js", "basketball-fullcourt-scene.js",
   "basketball-fullcourt.js", "basketball-team-ai.js"])
 const mime = { html: "text/html", css: "text/css", js: "text/javascript" }
