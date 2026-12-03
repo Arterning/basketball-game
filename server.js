@@ -5,6 +5,7 @@ import { resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { Group, Vector2 } from "three"
 import { WebSocketServer, WebSocket } from "ws"
+import { courtThemes } from "./basketball-court-themes.js"
 import { createFullcourtRooms } from "./basketball-fullcourt-rooms.js"
 import { createBasketballMatch } from "./basketball-match.js"
 import { actions, heldDribbleActions, packPose, poseNodes } from "./basketball-wire.js"
@@ -14,8 +15,11 @@ const root = fileURLToPath(new URL(".", import.meta.url))
 const vendor = resolve(root, "node_modules/three")
 const staticFiles = new Set(["index.html", "style.css", "report.js", "basketball.js", "court.js",
   "net.js", "basketball-gait.js", "basketball-dribble.js", "basketball-dunk-effects.js", "basketball-match.js", "basketball-online.js", "basketball-wire.js", "welcome.js",
-  "fullcourt.html", "basketball-court-themes.js", "assets/lakers-logo.svg", "assets/celtics-logo.svg", "basketball-fullcourt-client.js", "basketball-fullcourt-scene.js",
+  "fullcourt.html", "basketball-court-themes.js", "basketball-fullcourt-client.js", "basketball-fullcourt-scene.js",
   "basketball-fullcourt.js", "basketball-team-ai.js"])
+for (const { logo } of Object.values(courtThemes)) {
+  if (logo) staticFiles.add(logo.slice(2))
+}
 const mime = { html: "text/html", css: "text/css", js: "text/javascript", svg: "image/svg+xml" }
 const rooms = new Map()
 const stepTime = 1 / 60

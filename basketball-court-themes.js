@@ -1,17 +1,53 @@
 import * as THREE from "three"
 
+const maple = ["#e6b87f", "#edc491", "#e8bd86", "#e1b47c", "#f0cc98"]
+const paleMaple = ["#eac69d", "#efd1ac", "#e8bf93", "#edc8a0", "#f3d6b0"]
+const warmMaple = ["#dbaa73", "#e3b67d", "#e9bf8a", "#d6a570", "#edc69a"]
+
 export const courtThemes = {
   default: { label: "默认木地板" },
   lakers: {
     label: "洛杉矶湖人", wordmark: "LOS ANGELES LAKERS", accent: "#552583",
     text: "#ffc72c", logo: "./assets/lakers-logo.svg", logoSize: 5.2,
-    wood: ["#e6b87f", "#edc491", "#e8bd86", "#e1b47c", "#f0cc98"],
+    wood: maple,
   },
   celtics: {
     label: "波士顿凯尔特人", wordmark: "BOSTON CELTICS", accent: "#007a33",
     text: "#ffffff", logo: "./assets/celtics-logo.svg", logoSize: 4.4,
     wood: ["#c89055", "#d5a26b", "#dbac77", "#c99863", "#e0b585"],
     parquet: true,
+  },
+  warriors: {
+    label: "金州勇士", wordmark: "GOLDEN STATE WARRIORS", accent: "#1d428a",
+    text: "#ffc72c", logo: "./assets/warriors-logo.svg", logoSize: 4.6, wood: maple,
+  },
+  rockets: {
+    label: "休斯敦火箭", wordmark: "HOUSTON ROCKETS", accent: "#ce1141", apron: "#151515",
+    text: "#ffffff", logo: "./assets/rockets-logo.svg", logoSize: 4.8, wood: warmMaple,
+  },
+  timberwolves: {
+    label: "明尼苏达森林狼", wordmark: "MINNESOTA TIMBERWOLVES", accent: "#236192", apron: "#0c2340",
+    text: "#a4c639", logo: "./assets/timberwolves-logo.svg", logoSize: 4.6, wood: paleMaple,
+  },
+  nuggets: {
+    label: "丹佛掘金", wordmark: "DENVER NUGGETS", accent: "#0e2240", apron: "#0e2240",
+    text: "#fec524", logo: "./assets/nuggets-logo.svg", logoSize: 4.7, wood: warmMaple,
+  },
+  mavericks: {
+    label: "达拉斯独行侠", wordmark: "DALLAS MAVERICKS", accent: "#00538c", apron: "#002b5e",
+    text: "#edf0f3", logo: "./assets/mavericks-logo.svg", logoSize: 4.9, wood: paleMaple,
+  },
+  heat: {
+    label: "迈阿密热火", wordmark: "MIAMI HEAT", accent: "#98002e", apron: "#151515",
+    text: "#f9a01b", logo: "./assets/heat-logo.svg", logoSize: 5.0, wood: paleMaple,
+  },
+  pistons: {
+    label: "底特律活塞", wordmark: "DETROIT PISTONS", accent: "#c8102e", apron: "#1d42ba",
+    text: "#ffffff", logo: "./assets/pistons-logo.svg", logoSize: 4.6, wood: maple,
+  },
+  bulls: {
+    label: "芝加哥公牛", wordmark: "CHICAGO BULLS", accent: "#ce1141",
+    text: "#ffffff", logo: "./assets/bulls-logo.svg", logoSize: 4.8, wood: warmMaple,
   },
 }
 
@@ -94,7 +130,7 @@ function wordmarkMap(theme, anisotropy) {
 export function buildThemedFloor(scene, name, width, length, anisotropy = 4) {
   const theme = courtThemes[name]
   const group = new THREE.Group()
-  const paint = new THREE.MeshStandardMaterial({ color: theme.accent, roughness: 0.59 })
+  const paint = new THREE.MeshStandardMaterial({ color: theme.apron ?? theme.accent, roughness: 0.59 })
   function placePlane(w, d, material, x, y, z, turn = 0) {
     const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, d), material)
     plane.rotation.x = -Math.PI / 2
