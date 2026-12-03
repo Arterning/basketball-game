@@ -27,7 +27,7 @@ export const roles = [
 export const roleFor = (slot) => roles[slot % positions.length]
 export const heightScaleFor = (slot) => roleFor(slot).height / 175
 
-export function teamAI(state, player, slot, aim, dt, elapsed, inboundTeam) {
+export function teamAI(state, player, slot, aim, dt, elapsed) {
   const { players, owner, ball, attackingTeam, flight } = state
   const team = teamOf(slot)
   const direction = team === 0 ? -1 : 1
@@ -36,12 +36,6 @@ export function teamAI(state, player, slot, aim, dt, elapsed, inboundTeam) {
   const position = player.actor.root.position
   const hoop = basketZ(team)
   const distance = Math.hypot(position.x, position.z - hoop)
-
-  if (inboundTeam !== null) {
-    const spot = formationSpot(team, role, team === inboundTeam)
-    aim.set(spot.x, 0, spot.z)
-    return
-  }
 
   if (owner === slot) {
     const obstacle = players.find((other, index) => {
