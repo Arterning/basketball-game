@@ -3,10 +3,12 @@ import { buildCourt, court, makeBall, makePlayer } from "./court.js"
 import { positions, teams, teamOf, heightScaleFor, basketZ } from "./basketball-team-ai.js"
 import { poseNodes } from "./basketball-wire.js"
 import { buildThemedFloor, courtThemes, isCourtTheme } from "./basketball-court-themes.js"
+import { createCrowd } from "./basketball-crowd.js"
 import { createDunkEffects } from "./basketball-dunk-effects.js"
 
 export function createFullcourtScene(engine) {
   const dunkEffects = createDunkEffects(engine)
+  const crowd = createCrowd(engine)
   const rims = teams.map((_, team) => new THREE.Vector3(0, court.rimY, basketZ(team)))
   const nets = teams.map((_, index) => {
     const half = new THREE.Group()
@@ -52,6 +54,7 @@ export function createFullcourtScene(engine) {
   const localPrevious = new THREE.Vector3()
   let matchId
   let shownDunk = 0
+  let previousScore = 0
 
   const themedFloors = new Map()
   let themeName = "default"
@@ -97,6 +100,9 @@ export function createFullcourtScene(engine) {
         net.update(dt, localPrevious, localBall)
       }
     }
+    const score = snapshot.state.scores?.reduce((total, points) => total + points, 0) ?? 0
+    if (!first && score > previousScore) crowd.cheer()
+    previousScore = score
     const impact = snapshot.state.dunkImpact
     if (first) shownDunk = impact?.count ?? 0
     else if (impact && impact.count !== shownDunk) {
