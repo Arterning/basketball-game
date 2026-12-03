@@ -131,7 +131,7 @@ function setCameraMode(useFirstPerson) {
 }
 
 function updateCamera(dt, defending, opponentView) {
-  engine.camera.position.sub(shakeOffset.position)
+  dunkEffects.removeCameraShake(engine.camera)
   const position = player.root.position
   const portrait = engine.camera.aspect < 0.85
   if (firstPerson) {

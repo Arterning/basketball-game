@@ -21,6 +21,7 @@ export function createDunkEffects(engine) {
       light.intensity = 24
       if (!reducedMotion.matches) shake.add(strength)
     },
+    removeCameraShake(camera) { camera.position.sub(offset.position) },
     shakeCamera(camera, dt) {
       offset.position.set(0, 0, 0)
       shake.update(dt)

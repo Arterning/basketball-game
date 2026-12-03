@@ -5,7 +5,7 @@ import { createFullcourtScene } from "./basketball-fullcourt-scene.js"
 import { positions, teams, teamOf, roleFor } from "./basketball-team-ai.js"
 
 const elements = Object.fromEntries([
-  "arena", "menu", "full-status", "full-entry", "full-lobby", "full-create", "full-join", "full-code",
+  "arena", "menu", "camera-options", "first-person", "third-person", "full-status", "full-entry", "full-lobby", "full-create", "full-join", "full-code",
   "full-invite", "full-copy", "full-roster", "full-start", "full-rematch", "full-exit",
   "blue-score", "red-score", "clock", "role", "play-state", "callout", "dunk-hint", "meter", "needle", "full-touch-steal", "full-touch-spin",
 ].map((id) => [id, document.getElementById(id)]))
@@ -20,7 +20,7 @@ const engine = createEngine({
 const scene = createFullcourtScene(engine)
 const input = createInput({
   engine, actions: { pass: ["KeyP", "TouchPass"], steal: ["KeyJ", "TouchSteal"], spin: ["KeyK", "TouchSpin"],
-    jump: ["Space", "TouchJump"], sprint: ["KeyL", "TouchSprint"] },
+    camera: ["KeyV"], jump: ["Space", "TouchJump"], sprint: ["KeyL", "TouchSprint"] },
 })
 for (const action of ["Pass", "Steal", "Spin", "Jump", "Sprint"]) {
   const button = document.getElementById("full-touch-" + action.toLowerCase())
@@ -42,6 +42,7 @@ let retry
 let deadline = 0
 let lastSend = 0
 let lastInput = ""
+let firstPerson = false
 let lastCall = ""
 let callUntil = 0
 
@@ -49,11 +50,20 @@ function send(message) {
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ ...message, mode: "fullcourt" }))
 }
 
+function setCameraMode(enabled) {
+  firstPerson = enabled
+  scene.setFirstPerson(enabled)
+  elements["first-person"].setAttribute("aria-pressed", String(enabled))
+  elements["third-person"].setAttribute("aria-pressed", String(!enabled))
+}
+elements["first-person"].addEventListener("click", () => setCameraMode(true))
+elements["third-person"].addEventListener("click", () => setCameraMode(false))
+
 function renderLobby() {
   const playing = lobby.status === "playing"
   const waiting = lobby.status === "lobby"
   elements.menu.hidden = playing
-  score.hidden = !playing
+  score.hidden = elements["camera-options"].hidden = !playing
   elements["full-entry"].hidden = true
   elements["full-lobby"].hidden = false
   elements["full-exit"].hidden = false
@@ -109,7 +119,7 @@ function reset(reason) {
   connection?.close()
   deadline = 0
   elements.menu.hidden = false
-  score.hidden = elements.meter.hidden = elements["dunk-hint"].hidden = true
+  score.hidden = elements["camera-options"].hidden = elements.meter.hidden = elements["dunk-hint"].hidden = true
   elements["full-entry"].hidden = false
   elements["full-lobby"].hidden = elements["full-exit"].hidden = true
   elements["full-create"].disabled = false
@@ -186,9 +196,11 @@ engine.onUpdate((dt) => {
   }
   const { slot } = lobby
   const now = performance.now()
-  const side = teamOf(slot) === 0 ? 1 : -1
-  const x = Math.round(input.move.x * side * 1000) / 1000
-  const z = Math.round(input.move.y * side * 1000) / 1000
+  if (input.pressed("camera")) setCameraMode(!firstPerson)
+  scene.frame(snapshot, slot, dt)
+  const movement = scene.movementFor(input.move)
+  const x = Math.round(movement.x * 1000) / 1000
+  const z = Math.round(movement.y * 1000) / 1000
   const held = input.down("jump")
   const up = input.released("jump")
   const taps = fullActions.reduce((mask, action, index) => mask | (input.pressed(action) ? 1 << index : 0), 0)
@@ -200,7 +212,6 @@ engine.onUpdate((dt) => {
     lastSend = now
   }
 
-  scene.frame(snapshot, slot, dt)
   const { state } = snapshot
   elements["blue-score"].textContent = state.scores[0]
   elements["red-score"].textContent = state.scores[1]

@@ -2,7 +2,6 @@ import * as THREE from "three"
 import { buildCourt, court, makeBall, makePlayer } from "./court.js"
 import { positions, teams, teamOf, heightScaleFor, basketZ } from "./basketball-team-ai.js"
 import { poseNodes } from "./basketball-wire.js"
-
 import { createDunkEffects } from "./basketball-dunk-effects.js"
 
 export function createFullcourtScene(engine) {
@@ -42,6 +41,11 @@ export function createFullcourtScene(engine) {
   const cameraTarget = new THREE.Vector3()
   const cameraPosition = new THREE.Vector3()
   const look = new THREE.Vector3()
+  const forward = new THREE.Vector3()
+  const inputDirection = new THREE.Vector2()
+  let firstPerson = false
+  let cameraChanged = true
+  let cameraSlot = -1
   const previous = new THREE.Vector3()
   const localBall = new THREE.Vector3()
   const localPrevious = new THREE.Vector3()
@@ -56,7 +60,9 @@ export function createFullcourtScene(engine) {
     actors.forEach((actor, index) => {
       const packed = snapshot.poses[index]
       actor.root.visible = true
-      actor.marker.visible = index === slot || index === snapshot.target || index === snapshot.state.owner
+      const hideLocal = firstPerson && index === slot
+      actor.head.visible = !hideLocal
+      actor.marker.visible = !hideLocal && (index === slot || index === snapshot.target || index === snapshot.state.owner)
       actor.marker.scale.setScalar(index === snapshot.target ? 1.43 : 1)
       actor.root.position.lerp(point.fromArray(packed), blend)
       actor.rig.position.y = THREE.MathUtils.lerp(actor.rig.position.y, packed[3], blend)
@@ -77,16 +83,57 @@ export function createFullcourtScene(engine) {
     if (first) shownDunk = impact?.count ?? 0
     else if (impact && impact.count !== shownDunk) {
       shownDunk = impact.count
-      dunkEffects.impact(rims[impact.team])
+      dunkEffects.impact(rims[impact.team], firstPerson ? 0.04 : 0.13)
     }
-    const side = teamOf(slot) === 0 ? 1 : -1
-    const player = actors[slot].root.position
-    cameraTarget.set(player.x * 0.54, 10.5, player.z + 9 * side)
-    look.set(player.x * 0.54, 0.4, player.z - 3.5 * side)
-    cameraPosition.lerp(cameraTarget, first ? 1 : 1 - Math.exp(-6 * dt))
+    const team = teamOf(slot)
+    const side = team === 0 ? 1 : -1
+    const actor = actors[slot]
+    const player = actor.root.position
+    const snapCamera = first || cameraChanged || slot !== cameraSlot
+    if (snapCamera) forward.set(0, 0, -side)
+    if (firstPerson) {
+      const { attackingTeam, owner } = snapshot.state
+      const defending = attackingTeam !== team
+      const holder = actors[owner]
+      const focus = defending ? holder?.root.position ?? ball.position
+        : owner === slot ? rims[team] : ball.position
+      const dx = focus.x - player.x
+      const dz = focus.z - player.z
+      const distance = Math.hypot(dx, dz)
+      if (distance > 0.45) forward.set(dx / distance, 0, dz / distance)
+      cameraTarget.copy(player).addScaledVector(forward, 0.20)
+      cameraTarget.y = player.y + 1.63 * actor.root.scale.y + actor.rig.position.y
+      cameraPosition.x = cameraTarget.x
+      cameraPosition.z = cameraTarget.z
+      cameraPosition.y = THREE.MathUtils.lerp(cameraPosition.y, cameraTarget.y, snapCamera ? 1 : 1 - Math.exp(-16 * dt))
+      look.copy(cameraPosition).addScaledVector(forward, 3)
+      const aimHeight = defending && holder ? focus.y + 1.3 * holder.root.scale.y : focus.y
+      look.y += 3 * THREE.MathUtils.clamp((aimHeight - cameraPosition.y) / Math.max(0.55, distance) * 0.72 - 0.16, -0.35, 1.8)
+    } else {
+      cameraTarget.set(player.x * 0.54, 10.5, player.z + 9 * side)
+      look.set(player.x * 0.54, 0.4, player.z - 3.5 * side)
+      cameraPosition.lerp(cameraTarget, snapCamera ? 1 : 1 - Math.exp(-6 * dt))
+      forward.set(0, 0, -side)
+    }
     engine.camera.position.copy(cameraPosition)
     engine.camera.lookAt(look)
     dunkEffects.shakeCamera(engine.camera, dt)
+    cameraChanged = false
+    cameraSlot = slot
   }
-  return { frame }
+
+  function setFirstPerson(enabled) {
+    if (enabled === firstPerson) return
+    firstPerson = enabled
+    cameraChanged = true
+    engine.camera.fov = enabled ? 72 : 53
+    engine.camera.near = enabled ? 0.06 : 0.1
+    engine.camera.updateProjectionMatrix()
+  }
+
+  function movementFor({ x, y }) {
+    return inputDirection.set(-forward.z * x - forward.x * y, forward.x * x - forward.z * y)
+  }
+
+  return { frame, setFirstPerson, movementFor }
 }
