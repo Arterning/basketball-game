@@ -1,7 +1,7 @@
 import { Vector3, Line3, MathUtils } from "three"
 import { court } from "./court.js"
 import { applyCourtSteps, runSpeed, sprintSpeed, strideRadiansPerMeter } from "./basketball-gait.js"
-import { positions, teams, roles, fullLength, basketZ, teamOf, teamAI, formationSpot } from "./basketball-team-ai.js"
+import { positions, teams, roleFor, heightScaleFor, fullLength, basketZ, teamOf, teamAI, formationSpot } from "./basketball-team-ai.js"
 
 import { dribbleMoves } from "./basketball-dribble.js"
 
@@ -22,6 +22,7 @@ export function createFullcourt(actors, ballObject) {
     actor, velocity: new Vector3(), start: new Vector3(), stride: 0,
     swipe: 0, swipeHand: 1, jump: 0, cooldown: 0, sprint: 0, heldFor: 0, charge: 0, ballHand: 1, dribble: null, sprintCooldown: 0, dashDirection: new Vector3(),
   }))
+  actors.forEach((actor, slot) => { actor.root.scale.y = heightScaleFor(slot) })
   const ball = ballObject.position
   const state = { players, ball, owner: -1, flight: null, attackingTeam: 0 }
   let elapsed = 0
@@ -116,7 +117,7 @@ export function createFullcourt(actors, ballObject) {
     const position = players[slot].actor.root.position
     const team = teamOf(slot)
     const pressure = players.some((opponent, index) => teamOf(index) !== team && opponent.actor.root.position.distanceTo(position) < 1.25)
-    const role = roles[slot % positions.length]
+    const role = roleFor(slot)
     const closeFinish = slot % positions.length >= 3 && distance < 3 ? 0.026 : 0
     return clamp(0.23 - distance * 0.014 - (pressure ? 0.067 : 0) + role.shooting + closeFinish, 0.047, 0.22)
   }
@@ -125,7 +126,7 @@ export function createFullcourt(actors, ballObject) {
     const team = teamOf(slot)
     const origin = ball.clone()
     const position = players[slot].actor.root.position
-    origin.y = 1.95
+    origin.y = 1.95 * heightScaleFor(slot)
     const destination = new Vector3(0, court.rimY, basketZ(team))
     const distance = position.distanceTo(new Vector3(0, 0, destination.z))
     const window = shotWindow(slot, distance)
@@ -274,7 +275,7 @@ export function createFullcourt(actors, ballObject) {
     const defending = teamOf(slot) !== state.attackingTeam
     const holding = state.owner === slot
     const speed = velocity.length()
-    actor.root.position.y = player.jump ? 0.72 * roles[slot % positions.length].jump * Math.sin(Math.PI * player.jump / 0.60) : 0
+    actor.root.position.y = player.jump ? 0.72 * roleFor(slot).jump * Math.sin(Math.PI * player.jump / 0.60) : 0
     actor.rig.position.y = -0.05
     const focus = defending ? ball : velocity.lengthSq() > 0.4 && !player.charge ? target.copy(actor.root.position).add(velocity)
       : target.set(0, 0, basketZ(teamOf(slot)))
@@ -350,7 +351,7 @@ export function createFullcourt(actors, ballObject) {
       const decision = control ? null : teamAI(state, player, slot, target, dt, elapsed, nextInbound)
       if (control) player.velocity.set(control.x, 0, control.z).clampLength(0, 1)
       else player.velocity.subVectors(target, position).setY(0).clampLength(0, 1)
-      const roleSpeed = roles[slot % positions.length].speed
+      const roleSpeed = roleFor(slot).speed
       player.velocity.multiplyScalar((control || decision === "press" ? runSpeed : 4.05) * roleSpeed)
       const sprint = control?.taps.has("sprint") && !player.sprintCooldown && !player.charge
       if (sprint) {

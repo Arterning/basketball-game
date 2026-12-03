@@ -2,7 +2,7 @@ import { createEngine } from "./engine/engine.js"
 import { createInput } from "./engine/input.js"
 import { fullActions, fullHeldSkills } from "./basketball-fullcourt.js"
 import { createFullcourtScene } from "./basketball-fullcourt-scene.js"
-import { positions, teams, teamOf } from "./basketball-team-ai.js"
+import { positions, teams, teamOf, roleFor } from "./basketball-team-ai.js"
 
 const elements = Object.fromEntries([
   "arena", "menu", "full-status", "full-entry", "full-lobby", "full-create", "full-join", "full-code",
@@ -80,7 +80,8 @@ function renderLobby() {
     const selected = slot === lobby.slot
     button.disabled = !waiting || (occupant !== "bot" && !selected)
     button.setAttribute("aria-pressed", selected)
-    button.textContent = positions[slot % positions.length] + (selected ? " · 你" : occupant === "human" ? " · 真人" : occupant === "away" ? " · 重连中" : " · 机器人")
+    button.title = "移动速度 " + Math.round(roleFor(team * positions.length + role).speed * 100) + "%（相对基础速度）"
+    button.textContent = positions[slot % positions.length] + " · " + roleFor(slot).height + " cm" + (selected ? " · 你" : occupant === "human" ? " · 真人" : occupant === "away" ? " · 重连中" : " · 机器人")
   })
 }
 
@@ -92,6 +93,7 @@ for (const [team, name] of teams.entries()) {
   for (const [role, position] of positions.entries()) {
     const button = document.createElement("button")
     button.type = "button"
+    button.title = "移动速度 " + Math.round(roleFor(team * positions.length + role).speed * 100) + "%（相对基础速度）"
     button.textContent = position
     button.addEventListener("click", () => send({ type: "select", slot: team * positions.length + role }))
     column.append(button)

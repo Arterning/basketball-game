@@ -1,6 +1,6 @@
 import * as THREE from "three"
 import { buildCourt, court, makeBall, makePlayer } from "./court.js"
-import { positions, teams, teamOf } from "./basketball-team-ai.js"
+import { positions, teams, teamOf, heightScaleFor } from "./basketball-team-ai.js"
 import { poseNodes } from "./basketball-wire.js"
 
 export function createFullcourtScene(engine) {
@@ -26,6 +26,7 @@ export function createFullcourtScene(engine) {
 
   const actors = Array.from({ length: positions.length * teams.length }, (_, slot) => {
     const actor = makePlayer(engine.scene, false, { opponent: teamOf(slot) === 1, decorate: false })
+    actor.root.scale.y = heightScaleFor(slot)
     actor.root.visible = actor.marker.visible = false
     return actor
   })

@@ -17,12 +17,15 @@ export function formationSpot(team, role, attacking) {
   }
 }
 export const roles = [
-  { speed: 1.05, shooting: 0, jump: 0.95 },
-  { speed: 1.02, shooting: 0.025, jump: 0.94 },
-  { speed: 1.01, shooting: 0.012, jump: 1 },
-  { speed: 0.98, shooting: 0, jump: 1.08 },
-  { speed: 0.96, shooting: -0.012, jump: 1.15 },
+  { height: 185, speed: 1.12, shooting: 0, jump: 0.95 },
+  { height: 193, speed: 1.07, shooting: 0.025, jump: 0.94 },
+  { height: 201, speed: 1.02, shooting: 0.012, jump: 1 },
+  { height: 207, speed: 0.96, shooting: 0, jump: 1.08 },
+  { height: 214, speed: 0.90, shooting: -0.012, jump: 1.15 },
 ]
+
+export const roleFor = (slot) => roles[slot % positions.length]
+export const heightScaleFor = (slot) => roleFor(slot).height / 175
 
 export function teamAI(state, player, slot, aim, dt, elapsed, inboundTeam) {
   const { players, owner, ball, attackingTeam, flight } = state
