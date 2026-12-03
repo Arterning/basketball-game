@@ -4,6 +4,12 @@ export const positions = ["控卫 PG", "分卫 SG", "小前锋 SF", "大前锋 P
 export const teams = ["蓝队", "红队"]
 export const fullLength = court.length * 2
 export const basketZ = (team) => (team === 0 ? -1 : 1) * (court.length / 2 - court.rimZ)
+export function inFullcourtDunkZone(position, team) {
+  const offset = position.z - basketZ(team)
+  return Math.hypot(position.x, offset) <= court.dunkRange &&
+    offset * (team === 0 ? 1 : -1) >= -court.dunkBackEdge
+}
+
 export const teamOf = (slot) => Math.floor(slot / positions.length)
 const lanes = [0, -4.5, 4.5, -2.5, 2]
 const attackDepth = [3.4, 6.4, 7.2, 9.1, 10.8]
@@ -38,6 +44,11 @@ export function teamAI(state, player, slot, aim, dt, elapsed) {
   const distance = Math.hypot(position.x, position.z - hoop)
 
   if (owner === slot) {
+    if (inFullcourtDunkZone(position, team)) {
+      aim.copy(position)
+      if (player.heldFor > 0.24) return "dunk"
+      return
+    }
     const obstacle = players.find((other, index) => {
       const defender = other.actor.root.position
       return teamOf(index) !== team && Math.abs(defender.x - position.x) < 0.9 &&
@@ -50,13 +61,28 @@ export function teamAI(state, player, slot, aim, dt, elapsed) {
       aim.set(position.x + escape * 2.4, 0, position.z + direction * 0.55)
     } else {
       player.escape = null
-      aim.set(lanes[role] * 0.35, 0, hoop - direction * (role < 3 ? 3.3 : 1.7))
+      aim.set(lanes[role] * 0.35, 0, hoop - direction * (role < 3 ? 3.3 : 1.05))
     }
-    if (player.heldFor > 0.7 && distance < (role < 3 ? 5.3 : 3.5) && (!pressure || player.heldFor > 2.1)) return "shoot"
+    if (player.heldFor > 0.7 && distance < (role < 3 ? 5.3 : pressure ? 3 : 1.45) && (!pressure || player.heldFor > 2.1)) return "shoot"
     const hasHumanTeammate = players.some((other, index) => teamOf(index) === team && other.human)
     if (player.heldFor > 1.5 && (hasHumanTeammate || (pressure && player.heldFor > 2.4) ||
         (distance < 8 && player.heldFor > 4))) return "pass"
     return
+  }
+  const dunk = flight?.kind === "dunk" ? flight : null
+  if (team !== attackingTeam && (dunk || (handler && inFullcourtDunkZone(handler.actor.root.position, attackingTeam)))) {
+    const rim = basketZ(attackingTeam)
+    const helpers = players.filter((other, index) => teamOf(index) === team && !other.human)
+      .map((other) => ({ other, gap: Math.hypot(other.actor.root.position.x, other.actor.root.position.z - rim) }))
+      .filter(({ gap }) => gap < 4.3).sort((a, b) => a.gap - b.gap).slice(0, 3)
+    const help = helpers.findIndex(({ other }) => other === player)
+    if (help >= 0) {
+      const x = help === 0 ? 0 : Math.sign(position.x || (help === 1 ? -1 : 1)) * 0.76
+      aim.set(x, 0, rim + direction * (help === 0 ? 0.78 : 0.46))
+      const gap = Math.hypot(position.x - ball.x, position.z - ball.z)
+      if (dunk && dunk.time >= 0.045 && dunk.time < 0.29 && gap < 1.55 && !player.cooldown) return "block"
+      return
+    }
   }
   if (team !== attackingTeam && (handler?.charge > 0 || flight?.kind === "shot")) {
     const shot = flight?.kind === "shot" ? flight : null
@@ -79,7 +105,7 @@ export function teamAI(state, player, slot, aim, dt, elapsed) {
     aim.copy(flight.target)
     return
   }
-  if (owner < 0 && (!flight || flight.kind !== "pass")) {
+  if (owner < 0 && (!flight || flight.kind === "loose" || flight.kind === "shot")) {
     const target = flight?.kind === "shot" ? flight.target : ball
     const nearest = players.filter((_, index) => teamOf(index) === team)
       .sort((a, b) => a.actor.root.position.distanceToSquared(target) - b.actor.root.position.distanceToSquared(target))

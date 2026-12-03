@@ -7,7 +7,7 @@ import { positions, teams, teamOf, roleFor } from "./basketball-team-ai.js"
 const elements = Object.fromEntries([
   "arena", "menu", "full-status", "full-entry", "full-lobby", "full-create", "full-join", "full-code",
   "full-invite", "full-copy", "full-roster", "full-start", "full-rematch", "full-exit",
-  "blue-score", "red-score", "clock", "role", "play-state", "callout", "meter", "needle", "full-touch-steal", "full-touch-spin",
+  "blue-score", "red-score", "clock", "role", "play-state", "callout", "dunk-hint", "meter", "needle", "full-touch-steal", "full-touch-spin",
 ].map((id) => [id, document.getElementById(id)]))
 const score = document.querySelector(".scoreboard")
 const green = elements.meter.querySelector(".green")
@@ -109,7 +109,7 @@ function reset(reason) {
   connection?.close()
   deadline = 0
   elements.menu.hidden = false
-  score.hidden = elements.meter.hidden = true
+  score.hidden = elements.meter.hidden = elements["dunk-hint"].hidden = true
   elements["full-entry"].hidden = false
   elements["full-lobby"].hidden = elements["full-exit"].hidden = true
   elements["full-create"].disabled = false
@@ -180,7 +180,7 @@ elements["full-exit"].addEventListener("click", () => { send({ type: "leave" });
 
 engine.onUpdate((dt) => {
   if (lobby?.status !== "playing" || !snapshot) {
-    elements.meter.hidden = true
+    elements.meter.hidden = elements["dunk-hint"].hidden = true
     return
   }
   const { slot } = lobby
@@ -214,7 +214,8 @@ engine.onUpdate((dt) => {
   elements["full-touch-steal"].textContent = defense ? "抢断" : "胯下"
   elements["full-touch-steal"].disabled = !holding && !defense
   elements["full-touch-spin"].disabled = !holding
-  elements.meter.hidden = state.owner !== slot || state.charge <= 0
+  elements["dunk-hint"].hidden = !holding || !state.dunkReady
+  elements.meter.hidden = !holding || state.charge <= 0 || state.dunkReady
   green.style.left = (0.56 - state.window) / 0.95 * 100 + "%"
   green.style.width = 2 * state.window / 0.95 * 100 + "%"
   elements.needle.style.left = state.charge / 0.95 * 100 + "%"

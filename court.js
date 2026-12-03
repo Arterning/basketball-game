@@ -69,10 +69,9 @@ export function buildCourt(scene, { fullHalf = false, lighting = true } = {}) {
   const zone = mesh(scene, new THREE.ShapeGeometry(shape, 40), fill, 0, 0.014, rimZ)
   zone.rotation.x = -Math.PI / 2
   zone.name = "dunk-zone"
-  zone.visible = !fullHalf
-  if (!fullHalf) ring(scene, outline, 0, 0.019, rimZ, dunkRange, 0.045, start, sweep)
+  ring(scene, outline, 0, 0.019, rimZ, dunkRange, 0.045, start, sweep)
   const edgeWidth = 2 * Math.sqrt(dunkRange ** 2 - dunkBackEdge ** 2)
-  if (!fullHalf) box(scene, outline, 0, 0.019, rimZ - dunkBackEdge, edgeWidth, 0.004, 0.045)
+  box(scene, outline, 0, 0.019, rimZ - dunkBackEdge, edgeWidth, 0.004, 0.045)
 
   const steel = matte("#35525e")
   box(scene, steel, 0, 1.81, -7.65, 0.22, 3.62, 0.22)
