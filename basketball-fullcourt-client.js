@@ -269,10 +269,10 @@ engine.onUpdate((dt) => {
   elements["full-touch-steal"].textContent = defense ? "抢断" : "胯下"
   elements["full-touch-steal"].disabled = (!holding || state.gathered) && !defense
   elements["full-touch-spin"].disabled = !holding || state.gathered
-  const timing = state.dunkMeter ?? { ideal: 0.56, limit: 0.95, window: state.window }
+  const timing = state.dunkMeter ?? state.quickStopMeter ?? { ideal: 0.56, limit: 0.95, window: state.window }
   elements["dunk-hint"].hidden = !holding || !state.dunkReady || state.charge > 0
   elements.meter.hidden = !holding || state.charge <= 0
-  elements["meter-label"].textContent = state.dunkMeter ? "扣篮时机 · 绿区松手" : "投篮时机"
+  elements["meter-label"].textContent = state.dunkMeter ? "扣篮时机 · 绿区松手" : state.quickStopMeter ? "急停跳投 · 绿区松手" : "投篮时机"
   green.style.left = (timing.ideal - timing.window) / timing.limit * 100 + "%"
   green.style.width = 2 * timing.window / timing.limit * 100 + "%"
   elements.needle.style.left = Math.min(1, state.charge / timing.limit) * 100 + "%"
