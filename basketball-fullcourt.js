@@ -8,6 +8,7 @@ import { dribbleMoves } from "./basketball-dribble.js"
 const clamp = MathUtils.clamp
 const laneWidth = court.width / 2 - 0.35
 const endLine = fullLength / 2 - 0.35
+const fullcourtPace = 1.35
 export const fullActions = ["pass", "steal", "jump", "sprint", "spin"]
 export const fullHeldSkills = ["steal", "spin"]
 const pointLine = new Line3()
@@ -351,8 +352,8 @@ export function createFullcourt(actors, ballObject) {
       const decision = control ? null : teamAI(state, player, slot, target, dt, elapsed, nextInbound)
       if (control) player.velocity.set(control.x, 0, control.z).clampLength(0, 1)
       else player.velocity.subVectors(target, position).setY(0).clampLength(0, 1)
-      const roleSpeed = roleFor(slot).speed
-      player.velocity.multiplyScalar((control || decision === "press" ? runSpeed : 4.05) * roleSpeed)
+      const speedFactor = roleFor(slot).speed * fullcourtPace
+      player.velocity.multiplyScalar((control || decision === "press" ? runSpeed : 4.05) * speedFactor)
       const sprint = control?.taps.has("sprint") && !player.sprintCooldown && !player.charge
       if (sprint) {
         finishDribble(player)
@@ -381,10 +382,10 @@ export function createFullcourt(actors, ballObject) {
           if (state.owner !== slot) player.charge = 0
         }
         if (player.charge) player.velocity.set(0, 0, 0)
-        else if (player.sprint) player.velocity.copy(player.dashDirection).multiplyScalar(sprintSpeed * roleSpeed)
+        else if (player.sprint) player.velocity.copy(player.dashDirection).multiplyScalar(sprintSpeed * speedFactor)
       } else {
         finishDribble(player)
-        if (player.sprint) player.velocity.copy(player.dashDirection).multiplyScalar(sprintSpeed * roleSpeed)
+        if (player.sprint) player.velocity.copy(player.dashDirection).multiplyScalar(sprintSpeed * speedFactor)
         if (nextInbound !== null || teamOf(slot) === state.attackingTeam) continue
         if (!player.cooldown && (decision === "steal" || control?.taps.has("steal"))) {
           player.swipe = 0.32
