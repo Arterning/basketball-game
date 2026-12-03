@@ -1,117 +1,32 @@
 <!doctype html>
 <html lang="zh-CN">
-  <head>
-    <meta charset="utf-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1, viewport-fit=cover"
-    />
-    <title>半场单挑</title>
-    <link rel="stylesheet" href="./style.css" />
-
-    <!--
-      Catches whatever the game throws and hands it to the preview panel when
-      it asks. Keep it first, and keep it a plain script: it can only report a
-      syntax error in a file that has not been compiled yet, so anything that
-      loads before it fails silently.
-    -->
-    <script src="./report.js"></script>
-
-    <!--
-      Bare module specifiers, resolved in the browser.
-
-      There is no bundler and no node_modules here, so "three" would normally be
-      an unresolvable import. This map is what makes it resolve — and it has to
-      stay in this file, because an import map only applies to the document that
-      declares it, and it must appear before the first module that relies on it.
-
-      `three/addons/` covers everything under examples/jsm: OrbitControls,
-      GLTFLoader, EffectComposer and the rest. The engine modules import through
-      both prefixes, so removing this breaks every one of them.
-    -->
-    <script type="importmap">
-      {
-        "imports": {
-          "three": "https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.js",
-          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.185.1/examples/jsm/"
-        }
-      }
-    </script>
-  </head>
-  <body>
-    <main id="arena" aria-label="半场篮球场"></main>
-    <header class="scoreboard" aria-label="比分板">
-      <h1>半场单挑</h1>
-      <div><span>你</span><strong id="score">0</strong></div>
-      <div><span id="opponent-label">对手</span><strong id="robot-score">0</strong></div>
-      <div><span>当前</span><strong id="possession">进攻</strong></div>
-      <div><span>进攻时间</span><strong id="clock">12.0</strong></div>
-      <div><span>命中率</span><strong id="accuracy">—</strong></div>
-    </header>
-    <div id="callout" role="status"></div>
-    <div id="dunk-hint" hidden><span class="dunk-key">按住 <kbd>空格</kbd> 扣篮</span><span class="dunk-touch">按住扣篮键</span></div>
-    <div id="meter" hidden aria-label="投篮时机">
-      <span id="shot-type"></span>
-      <div class="track"><i class="green"></i><i id="needle"></i></div>
-    </div>
-    <section id="menu">
-      <div>
-        <h2 id="menu-title">选择游戏模式</h2>
-        <p id="summary">先进 10 球获胜。进球继续进攻，投丢或失误则交换球权。</p>
-        <div id="home-actions">
-          <a class="fullcourt-link" href="./fullcourt.html">全场 5v5</a>
-          <div id="bot-settings">
-            <label class="difficulty-setting" for="difficulty">
-              <span>机器人难度</span>
-              <select id="difficulty">
-                <option value="easy">简单</option>
-                <option value="normal" selected>标准</option>
-                <option value="hard">困难 · 高个长臂</option>
-              </select>
-            </label>
-            <button id="start" type="button">机器人对战</button>
-          </div>
-          <div class="online-actions">
-            <button id="create-room" type="button">创建房间</button>
-            <form id="room-form">
-              <label for="room-input">房间码</label>
-              <div>
-                <input id="room-input" name="room" maxlength="6" pattern="[0-9A-Fa-f]{6}" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="6 位房间码" required>
-                <button type="submit">加入房间</button>
-              </div>
-            </form>
-          </div>
-        </div>
-        <div id="room-panel" hidden>
-          <p id="room-status" role="status"></p>
-          <div class="room-code-row">
-            <kbd id="room-code" hidden></kbd>
-          </div>
-          <div id="invite-controls" hidden>
-            <label for="invite-url">邀请链接</label>
-            <input id="invite-url" type="url" readonly>
-            <button id="copy-room" type="button">复制邀请链接</button>
-            <p id="invite-local-note" hidden>邀请其他设备时，请先用这台电脑的局域网地址打开游戏，再复制链接。</p>
-          </div>
-          <button id="rematch" type="button" hidden>再打一局</button>
-          <button id="leave-room" type="button">返回首页</button>
-        </div>
-      </div>
-    </section>
-    <button id="home" type="button" hidden>返回首页</button>
-    <footer><span><kbd>WASD</kbd> 移动</span><span class="offense-only">左右移动自动换手</span><span class="offense-only"><kbd>J</kbd> 胯下</span><span class="offense-only"><kbd>K</kbd> 转身</span><span class="offense-only"><kbd id="dash-key">L</kbd> 加速</span><span class="offense-only"><kbd>B</kbd> 背打</span><span class="offense-only"><kbd>空格</kbd> 短按假投 · 长按蓄力投篮</span><span class="defense-only"><kbd>空格</kbd> 封盖</span><span class="defense-only"><kbd>J</kbd> 抢断</span><span class="offense-only">长按 J 或 K 横移更远</span><span><kbd>V</kbd> 切换视角</span><span class="offline-only"><kbd>R</kbd> 重开</span></footer>
-    <div id="camera-options" role="group" aria-label="镜头视角，快捷键 V">
-      <button id="third-person" type="button" aria-pressed="true">第三人称</button>
-      <button id="first-person" type="button" aria-pressed="false">第一人称</button>
-    </div>
-    <div class="touch-controls">
-      <span>左半屏拖动</span>
-      <button id="between" type="button">胯下</button>
-      <button id="spin" type="button">转身</button>
-      <button id="dash" type="button">加速</button>
-      <button id="post" type="button" aria-pressed="false">背打</button>
-      <button id="shoot" type="button">投篮</button>
-    </div>
-    <script type="module" src="./basketball.js"></script>
-  </body>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>篮球对战</title>
+  <link rel="stylesheet" href="./style.css">
+  <script>
+    const previousInvite = new URL(location.href)
+    if (previousInvite.searchParams.has("room")) {
+      location.replace("./halfcourt.html" + previousInvite.search)
+    }
+  </script>
+</head>
+<body class="game-entry">
+  <main class="mode-picker">
+    <h1>篮球对战</h1>
+    <nav aria-label="选择游戏模式">
+      <a class="mode-card" href="./halfcourt.html">
+        <span class="mode-court" aria-hidden="true"><i></i></span>
+        <span class="mode-copy"><strong>半场单挑</strong><span>1 对 1 · 与机器人对战或邀请好友</span></span>
+        <span class="mode-arrow" aria-hidden="true">→</span>
+      </a>
+      <a class="mode-card" href="./fullcourt.html">
+        <span class="mode-court mode-court-full" aria-hidden="true"><i></i><i></i></span>
+        <span class="mode-copy"><strong>全场模式</strong><span>5 对 5 · 联机选队选位，空位由机器人补齐</span></span>
+        <span class="mode-arrow" aria-hidden="true">→</span>
+      </a>
+    </nav>
+  </main>
+</body>
 </html>

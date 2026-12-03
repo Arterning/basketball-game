@@ -179,7 +179,7 @@ function showHome() {
   ui.home.hidden = true
   ui["home-actions"].hidden = false
   ui["room-panel"].hidden = true
-  ui["menu-title"].textContent = "选择游戏模式"
+  ui["menu-title"].textContent = "半场单挑"
   ui.summary.textContent = homeSummary
   ui.start.textContent = "机器人对战"
   ui.callout.textContent = ""
