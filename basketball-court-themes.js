@@ -150,7 +150,8 @@ export function buildThemedFloor(scene, name, width, length, anisotropy = 4) {
   logo.colorSpace = THREE.SRGBColorSpace
   logo.anisotropy = anisotropy
   const mark = new THREE.MeshBasicMaterial({ map: logo, transparent: true, alphaTest: 0.08, toneMapped: false })
-  placePlane(theme.logoSize, theme.logoSize, mark, 0, 0.026, 0, Math.PI / 2)
+  const centerLogoSize = theme.logoSize * 1.24
+  placePlane(centerLogoSize, centerLogoSize, mark, 0, 0.026, 0, Math.PI / 2)
   scene.add(group)
   return group
 }
