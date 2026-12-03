@@ -57,13 +57,23 @@ function renderLobby() {
   elements["full-entry"].hidden = true
   elements["full-lobby"].hidden = false
   elements["full-exit"].hidden = false
-  elements["full-start"].hidden = !waiting || !lobby.host
-  elements["full-start"].disabled = !lobby.canStart
+  const start = elements["full-start"]
+  start.hidden = !waiting
+  start.disabled = !lobby.host || !lobby.canStart
+  start.textContent = lobby.host ? "开始比赛" : "等待房主开赛"
   elements["full-rematch"].hidden = lobby.status !== "finished" || !lobby.host
   elements["full-invite"].value = location.href
-  elements["full-status"].textContent = waiting
-    ? "选择队伍和位置。所有人选好后，房主可以开赛，空位由机器人补齐。"
-    : lobby.status === "finished" && snapshot ? teams[snapshot.state.winner] + "获胜 · " + snapshot.state.scores.join(" : ") : ""
+  const status = elements["full-status"]
+  if (waiting) {
+    const identity = lobby.host ? "你是房主。" : ""
+    const instruction = lobby.slot < 0 ? "请选择队伍和位置。"
+      : !lobby.canStart ? "正在等待其他玩家选位或重连。"
+      : lobby.host ? "所有玩家已选位，可以开始比赛。" : "所有玩家已选位，等待房主点击开始比赛。"
+    status.textContent = identity + instruction
+  } else {
+    status.textContent = lobby.status === "finished" && snapshot
+      ? teams[snapshot.state.winner] + "获胜 · " + snapshot.state.scores.join(" : ") : ""
+  }
   const buttons = [...elements["full-roster"].querySelectorAll("button")]
   lobby.roster.forEach((occupant, slot) => {
     const button = buttons[slot]
