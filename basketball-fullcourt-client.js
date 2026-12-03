@@ -217,15 +217,15 @@ engine.onUpdate((dt) => {
   elements["red-score"].textContent = state.scores[1]
   elements.clock.textContent = Math.max(0, state.remaining).toFixed(1)
   elements.role.textContent = teams[teamOf(slot)] + " · " + positions[slot % positions.length]
-  elements["play-state"].textContent = state.inbounding ? "底线发球" : state.owner === slot ? "持球"
+  elements["play-state"].textContent = state.inbounding ? "底线发球" : state.owner === slot ? (state.gathered ? "已收球 · 传球或投篮" : "持球")
     : state.attackingTeam === teamOf(slot) ? "跑位接应" : "防守"
   if (state.callout !== lastCall) { lastCall = state.callout; callUntil = now + 1000 }
   if (!deadline) elements.callout.textContent = now < callUntil ? lastCall : ""
   const holding = state.owner === slot
   const defense = teamOf(slot) !== state.attackingTeam
   elements["full-touch-steal"].textContent = defense ? "抢断" : "胯下"
-  elements["full-touch-steal"].disabled = !holding && !defense
-  elements["full-touch-spin"].disabled = !holding
+  elements["full-touch-steal"].disabled = (!holding || state.gathered) && !defense
+  elements["full-touch-spin"].disabled = !holding || state.gathered
   elements["dunk-hint"].hidden = !holding || !state.dunkReady
   elements.meter.hidden = !holding || state.charge <= 0 || state.dunkReady
   green.style.left = (0.56 - state.window) / 0.95 * 100 + "%"

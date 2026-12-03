@@ -97,7 +97,7 @@ export function teamAI(state, player, slot, aim, dt, elapsed) {
       return
     }
   }
-  if (team !== attackingTeam && (handler?.charge > 0 || flight?.kind === "shot")) {
+  if (team !== attackingTeam && (handler?.charge > 0 || handler?.fake > 0 || flight?.kind === "shot")) {
     const shot = flight?.kind === "shot" ? flight : null
     const origin = shot?.origin ?? handler.actor.root.position
     const dx = (shot?.target.x ?? 0) - origin.x
@@ -109,7 +109,7 @@ export function teamAI(state, player, slot, aim, dt, elapsed) {
       aim.set(origin.x + dx / distance * reach, 0, origin.z + dz / distance * reach)
       const gap = Math.hypot(position.x - aim.x, position.z - aim.z)
       if (gap < 0.95 && forward > 0.2) {
-        if (!player.cooldown && (shot || handler.charge >= 0.43)) return "block"
+        if (!player.cooldown && (shot || handler.charge >= 0.43 || (handler.fake > 0.18 && gap < 0.62))) return "block"
         return
       }
     }
