@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto"
 import { Group, Vector3 } from "three"
-import { createFullcourt, fullActions } from "./basketball-fullcourt.js"
+import { createFullcourt, fullActions, fullHeldSkills } from "./basketball-fullcourt.js"
 import { positions, teams } from "./basketball-team-ai.js"
 import { makeBall, makePlayer } from "./court.js"
 import { packPose, poseNodes } from "./basketball-wire.js"
@@ -25,7 +25,7 @@ export function createFullcourtRooms(send, codeInUse) {
   }
 
   function freshControls() {
-    return { x: 0, z: 0, taps: new Set(), direction: null, passDirection: null, held: false, up: false }
+    return { x: 0, z: 0, taps: new Set(), direction: null, passDirection: null, held: false, up: false, heldSkills: 0 }
   }
 
   function attach(room, socket, member) {
@@ -83,9 +83,10 @@ export function createFullcourtRooms(send, codeInUse) {
   }
 
   function input(member, message, now) {
-    const { x, z, taps, held, up } = message
+    const { x, z, taps, held, up, heldSkills = 0 } = message
     if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isInteger(taps) ||
-        taps < 0 || taps >= 2 ** fullActions.length || typeof held !== "boolean" || typeof up !== "boolean") return
+        taps < 0 || taps >= 2 ** fullActions.length || typeof held !== "boolean" || typeof up !== "boolean" ||
+        !Number.isInteger(heldSkills) || heldSkills < 0 || heldSkills >= 2 ** fullHeldSkills.length) return
     const control = member.control
     direction.set(x, 0, z).clampLength(0, 1)
     control.x = direction.x
@@ -97,6 +98,7 @@ export function createFullcourtRooms(send, codeInUse) {
     if (taps & 1) control.passDirection = control.direction
     control.up ||= up || (control.held && !held)
     control.held = held
+    control.heldSkills = heldSkills
     member.lastInput = now
   }
 
@@ -177,6 +179,7 @@ export function createFullcourtRooms(send, codeInUse) {
           control.direction = null
           control.up ||= control.held
           control.held = false
+          control.heldSkills = 0
           control.taps.clear()
         }
         controls[member.slot] = control

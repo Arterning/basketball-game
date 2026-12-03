@@ -1,12 +1,15 @@
 import { Vector3, Line3, MathUtils } from "three"
 import { court } from "./court.js"
-import { applyCourtSteps, runSpeed, strideRadiansPerMeter } from "./basketball-gait.js"
+import { applyCourtSteps, runSpeed, sprintSpeed, strideRadiansPerMeter } from "./basketball-gait.js"
 import { positions, teams, roles, fullLength, basketZ, teamOf, teamAI } from "./basketball-team-ai.js"
+
+import { dribbleMoves } from "./basketball-dribble.js"
 
 const clamp = MathUtils.clamp
 const laneWidth = court.width / 2 - 0.35
 const endLine = fullLength / 2 - 0.35
-export const fullActions = ["pass", "steal", "jump", "sprint"]
+export const fullActions = ["pass", "steal", "jump", "sprint", "spin"]
+export const fullHeldSkills = ["steal", "spin"]
 const pointLine = new Line3()
 const closest = new Vector3()
 const target = new Vector3()
@@ -17,7 +20,7 @@ const ballPath = new Line3()
 export function createFullcourt(actors, ballObject) {
   const players = actors.map((actor) => ({
     actor, velocity: new Vector3(), start: new Vector3(), stride: 0,
-    swipe: 0, swipeHand: 1, jump: 0, cooldown: 0, sprint: 0, heldFor: 0, charge: 0,
+    swipe: 0, swipeHand: 1, jump: 0, cooldown: 0, sprint: 0, heldFor: 0, charge: 0, ballHand: 1, dribble: null, sprintCooldown: 0, dashDirection: new Vector3(),
   }))
   const ball = ballObject.position
   const state = { players, ball, owner: -1, flight: null, attackingTeam: 0 }
@@ -35,7 +38,8 @@ export function createFullcourt(actors, ballObject) {
     state.attackingTeam = teamOf(slot)
     state.flight = null
     players[slot].heldFor = players[slot].charge = 0
-    players[slot].escape = null
+    players[slot].escape = players[slot].dribble = null
+    players[slot].ballHand = 1
   }
 
   function inboundTo(team, baseline = false) {
@@ -51,7 +55,8 @@ export function createFullcourt(actors, ballObject) {
         ownSign * (side === team ? [2.6, 0.8, 0.8, -1.6, -2.5][role] : [1, 2.8, 2.8, 4.3, 5.1][role]))
       player.actor.root.rotation.y = side === 0 ? Math.PI : 0
       player.velocity.set(0, 0, 0)
-      player.swipe = player.jump = player.cooldown = player.sprint = player.charge = 0
+      player.swipe = player.jump = player.cooldown = player.sprint = player.charge = player.sprintCooldown = 0
+      player.dribble = null
     }
     const slot = team * positions.length
     if (baseline) players[slot].actor.root.position.z = -basketZ(team) * 1.07
@@ -142,6 +147,37 @@ export function createFullcourt(actors, ballObject) {
     callout = text
   }
 
+  function finishDribble(player) {
+    if (!player.dribble) return
+    const { time, duration, to } = player.dribble
+    if (time >= duration / 2) player.ballHand = to
+    player.dribble = null
+  }
+
+  function moveDribble(player, kind, control, slot, dt) {
+    if (kind) {
+      finishDribble(player)
+      const { actor, ballHand } = player
+      const position = actor.root.position
+      const yaw = Math.atan2(-position.x, basketZ(teamOf(slot)) - position.z)
+      player.dribble = { ...dribbleMoves[kind], kind, from: ballHand, to: 1 - ballHand,
+        side: ballHand ? 1 : -1, yaw, entry: actor.root.rotation.y, time: 0, hold: 0, holding: true }
+      player.sprint = 0
+    }
+    const move = player.dribble
+    if (!move) return
+    const previous = MathUtils.smoothstep(move.time, 0, move.duration)
+    const before = previous * (move.width + move.extraWidth * move.hold / move.maxHold)
+    move.time = Math.min(move.duration, move.time + dt)
+    move.holding &&= Boolean(control?.heldSkills & (move.kind === "spin" ? 2 : 1))
+    if (move.holding) move.hold = Math.min(move.maxHold, move.hold + dt)
+    const progress = MathUtils.smoothstep(move.time, 0, move.duration)
+    const lateral = (progress * (move.width + move.extraWidth * move.hold / move.maxHold) - before) * move.side / dt
+    const forward = (progress - previous) * move.drive / dt
+    player.velocity.set(-Math.cos(move.yaw) * lateral + Math.sin(move.yaw) * forward, 0,
+      Math.sin(move.yaw) * lateral + Math.cos(move.yaw) * forward)
+  }
+
   function updateBall(dt) {
     const flight = state.flight
     if (flight) {
@@ -155,7 +191,22 @@ export function createFullcourt(actors, ballObject) {
     }
     if (state.owner < 0) return
     const holder = players[state.owner]
-    holder.actor.hands[1].getWorldPosition(ball)
+    const { actor, dribble } = holder
+    actor.hands[holder.ballHand].getWorldPosition(ball)
+    if (dribble) {
+      const phase = dribble.time / dribble.duration
+      actor.hands[dribble.to].getWorldPosition(hand)
+      if (dribble.kind === "between") {
+        target.set(0, 0.13, 0.07)
+        actor.root.localToWorld(target)
+        if (phase < 0.5) ball.lerp(target, phase * 2)
+        else ball.lerpVectors(target, hand, phase * 2 - 1)
+      } else {
+        ball.lerp(hand, MathUtils.smoothstep(phase, 0.45, 0.9))
+        ball.y = MathUtils.lerp(ball.y, 0.13, Math.sin(Math.PI * phase) ** 2)
+      }
+      return
+    }
     if (!holder.charge) ball.y = MathUtils.lerp(0.13, ball.y, Math.abs(Math.cos(elapsed * 8.5)))
   }
 
@@ -231,13 +282,22 @@ export function createFullcourt(actors, ballObject) {
       const angle = MathUtils.euclideanModulo(Math.atan2(dx, dz) - yaw + Math.PI, Math.PI * 2) - Math.PI
       actor.root.rotation.y += angle * Math.min(1, dt * 20)
     }
-    actor.waist.rotation.x = defending ? 0.34 : 0.22
+    const dribble = holding ? player.dribble : null
+    if (dribble?.kind === "spin") {
+      const turn = MathUtils.smoothstep(dribble.time, 0, dribble.duration)
+      const entryOffset = MathUtils.euclideanModulo(dribble.entry - dribble.yaw + Math.PI, 2 * Math.PI) - Math.PI
+      actor.root.rotation.y = dribble.yaw + entryOffset * (1 - turn) + dribble.side * 2 * Math.PI * turn
+    }
+    const dip = dribble?.kind === "between" ? Math.sin(Math.PI * dribble.time / dribble.duration) : 0
+    actor.waist.rotation.x = defending ? 0.34 : 0.22 + dip * 0.36
+    actor.rig.position.y -= dip * 0.09
     for (const [index, arm] of actor.arms.entries()) {
       const side = index ? 1 : -1
       const jump = player.jump > 0
       arm.rotation.set(jump ? -2.48 : holding ? (player.charge ? -1.55 : -0.60) : -0.27, 0,
         side * (defending && !jump ? 0.94 : 0.2))
       actor.elbows[index].rotation.x = jump ? -0.18 : -0.38
+      if (dip) arm.rotation.x -= (index === dribble.to ? 0.48 : 0.32) * dip
       const reaching = index === player.swipeHand && player.swipe > 0.055 && player.swipe < 0.26
       if (reaching) {
         actor.torso.worldToLocal(hand.copy(ball)).sub(arm.position).normalize()
@@ -282,6 +342,7 @@ export function createFullcourt(actors, ballObject) {
       const position = player.actor.root.position
       player.start.copy(position)
       player.sprint = Math.max(0, player.sprint - dt)
+      player.sprintCooldown = Math.max(0, player.sprintCooldown - dt)
       player.swipe = Math.max(0, player.swipe - dt)
       player.jump = Math.max(0, player.jump - dt)
       player.cooldown = Math.max(0, player.cooldown - dt)
@@ -289,10 +350,28 @@ export function createFullcourt(actors, ballObject) {
       const decision = control ? null : teamAI(state, player, slot, target, dt)
       if (control) player.velocity.set(control.x, 0, control.z).clampLength(0, 1)
       else player.velocity.subVectors(target, position).setY(0).clampLength(0, 1)
-      if (!player.cooldown && (control?.taps.has("sprint"))) { player.sprint = 0.28; player.cooldown = 0.8 }
-      player.velocity.multiplyScalar((control ? runSpeed : 4.05) * roles[slot % positions.length].speed * (player.sprint ? 1.5 : 1))
+      const roleSpeed = roles[slot % positions.length].speed
+      player.velocity.multiplyScalar((control ? runSpeed : 4.05) * roleSpeed)
+      const sprint = control?.taps.has("sprint") && !player.sprintCooldown && !player.charge
+      if (sprint) {
+        finishDribble(player)
+        player.dashDirection.copy(player.velocity)
+        if (player.dashDirection.lengthSq() < 0.01) player.dashDirection.set(-position.x, 0, basketZ(teamOf(slot)) - position.z)
+        if (!player.dashDirection.lengthSq()) player.dashDirection.z = teamOf(slot) ? 1 : -1
+        player.dashDirection.normalize()
+        player.sprint = 0.29
+        player.sprintCooldown = 0.85
+      }
       if (holding) {
         player.heldFor += dt
+        const gathering = control?.taps.has("jump") || control?.held || player.charge
+        if (gathering || control?.taps.has("pass")) {
+          finishDribble(player)
+          player.sprint = 0
+        } else if (!sprint) {
+          const kind = control?.taps.has("spin") ? "spin" : control?.taps.has("steal") ? "between" : null
+          moveDribble(player, kind, control, slot, dt)
+        }
         if (control?.held || control?.taps.has("jump")) player.charge += dt
         if (decision === "shoot" || (player.charge > 0 && (control?.up || player.charge >= 0.95))) {
           launchShot(slot, decision === "shoot" ? 0.56 + (Math.random() - 0.5) * 0.47 : player.charge)
@@ -301,7 +380,11 @@ export function createFullcourt(actors, ballObject) {
           if (state.owner !== slot) player.charge = 0
         }
         if (player.charge) player.velocity.set(0, 0, 0)
-      } else if (teamOf(slot) !== state.attackingTeam) {
+        else if (player.sprint) player.velocity.copy(player.dashDirection).multiplyScalar(sprintSpeed * roleSpeed)
+      } else {
+        finishDribble(player)
+        if (player.sprint) player.velocity.copy(player.dashDirection).multiplyScalar(sprintSpeed * roleSpeed)
+        if (teamOf(slot) === state.attackingTeam) continue
         if (!player.cooldown && (decision === "steal" || control?.taps.has("steal"))) {
           player.swipe = 0.32
           player.cooldown = 0.62
@@ -331,6 +414,8 @@ export function createFullcourt(actors, ballObject) {
       pose(player, slot, dt)
     }
     updateBall(dt)
+    const holder = players[state.owner]
+    if (holder?.dribble && holder.dribble.time >= holder.dribble.duration) finishDribble(holder)
     ballPath.set(lastBall, ball)
     contactBall()
     resolveBall()

@@ -1,13 +1,13 @@
 import { createEngine } from "./engine/engine.js"
 import { createInput } from "./engine/input.js"
-import { fullActions } from "./basketball-fullcourt.js"
+import { fullActions, fullHeldSkills } from "./basketball-fullcourt.js"
 import { createFullcourtScene } from "./basketball-fullcourt-scene.js"
 import { positions, teams, teamOf } from "./basketball-team-ai.js"
 
 const elements = Object.fromEntries([
   "arena", "menu", "full-status", "full-entry", "full-lobby", "full-create", "full-join", "full-code",
   "full-invite", "full-copy", "full-roster", "full-start", "full-rematch", "full-exit",
-  "blue-score", "red-score", "clock", "role", "play-state", "callout", "meter", "needle",
+  "blue-score", "red-score", "clock", "role", "play-state", "callout", "meter", "needle", "full-touch-steal", "full-touch-spin",
 ].map((id) => [id, document.getElementById(id)]))
 const score = document.querySelector(".scoreboard")
 const green = elements.meter.querySelector(".green")
@@ -19,10 +19,10 @@ const engine = createEngine({
 })
 const scene = createFullcourtScene(engine)
 const input = createInput({
-  engine, actions: { pass: ["KeyP", "TouchPass"], steal: ["KeyJ", "TouchSteal"],
+  engine, actions: { pass: ["KeyP", "TouchPass"], steal: ["KeyJ", "TouchSteal"], spin: ["KeyK", "TouchSpin"],
     jump: ["Space", "TouchJump"], sprint: ["KeyL", "TouchSprint"] },
 })
-for (const action of ["Pass", "Steal", "Jump", "Sprint"]) {
+for (const action of ["Pass", "Steal", "Spin", "Jump", "Sprint"]) {
   const button = document.getElementById("full-touch-" + action.toLowerCase())
   button.addEventListener("pointerdown", (event) => {
     event.preventDefault()
@@ -188,9 +188,10 @@ engine.onUpdate((dt) => {
   const held = input.down("jump")
   const up = input.released("jump")
   const taps = fullActions.reduce((mask, action, index) => mask | (input.pressed(action) ? 1 << index : 0), 0)
-  const signature = [x, z, held].join()
+  const heldSkills = fullHeldSkills.reduce((mask, action, index) => mask | (input.down(action) ? 1 << index : 0), 0)
+  const signature = [x, z, held, heldSkills].join()
   if (taps || up || signature !== lastInput || now - lastSend > 120) {
-    send({ type: "input", x, z, held, up, taps })
+    send({ type: "input", x, z, held, up, taps, heldSkills })
     lastInput = signature
     lastSend = now
   }
@@ -205,6 +206,11 @@ engine.onUpdate((dt) => {
     : state.attackingTeam === teamOf(slot) ? "跑位接应" : "防守"
   if (state.callout !== lastCall) { lastCall = state.callout; callUntil = now + 1000 }
   if (!deadline) elements.callout.textContent = now < callUntil ? lastCall : ""
+  const holding = state.owner === slot
+  const defense = teamOf(slot) !== state.attackingTeam
+  elements["full-touch-steal"].textContent = defense ? "抢断" : "胯下"
+  elements["full-touch-steal"].disabled = !holding && !defense
+  elements["full-touch-spin"].disabled = !holding
   elements.meter.hidden = state.owner !== slot || state.charge <= 0
   green.style.left = (0.56 - state.window) / 0.95 * 100 + "%"
   green.style.width = 2 * state.window / 0.95 * 100 + "%"
