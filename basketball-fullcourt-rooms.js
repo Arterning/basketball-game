@@ -25,7 +25,7 @@ export function createFullcourtRooms(send, codeInUse) {
   }
 
   function freshControls() {
-    return { x: 0, z: 0, taps: new Set(), direction: null, passDirection: null, held: false, up: false, heldSkills: 0 }
+    return { x: 0, z: 0, taps: new Set(), direction: null, passDirection: null, contactDirection: null, held: false, up: false, heldSkills: 0 }
   }
 
   function attach(room, socket, member) {
@@ -93,7 +93,9 @@ export function createFullcourtRooms(send, codeInUse) {
     control.z = direction.z
     control.direction = direction.lengthSq() > 0.1 ? direction.clone().normalize() : null
     for (const [index, action] of fullActions.entries()) {
-      if (taps & (1 << index)) control.taps.add(action)
+      if (!(taps & (1 << index))) continue
+      control.taps.add(action)
+      if (action === "contact") control.contactDirection = control.direction
     }
     if (taps & 1) control.passDirection = control.direction
     control.up ||= up || (control.held && !held)

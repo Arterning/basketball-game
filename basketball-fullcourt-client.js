@@ -19,10 +19,10 @@ const engine = createEngine({
 })
 const scene = createFullcourtScene(engine)
 const input = createInput({
-  engine, actions: { pass: ["KeyP", "TouchPass"], steal: ["KeyJ", "TouchSteal"], spin: ["KeyK", "TouchSpin"],
+  engine, actions: { pass: ["KeyP", "TouchPass"], steal: ["KeyJ", "TouchSteal"], spin: ["KeyK", "TouchSpin"], contact: ["KeyB", "TouchContact"],
     camera: ["KeyV"], jump: ["Space", "TouchJump"], sprint: ["KeyL", "TouchSprint"] },
 })
-for (const action of ["Pass", "Steal", "Spin", "Jump", "Sprint"]) {
+for (const action of ["Pass", "Steal", "Spin", "Jump", "Sprint", "Contact"]) {
   const button = document.getElementById("full-touch-" + action.toLowerCase())
   button.addEventListener("pointerdown", (event) => {
     event.preventDefault()
