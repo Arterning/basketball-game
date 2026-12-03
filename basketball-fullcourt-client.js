@@ -6,7 +6,7 @@ import { createFullcourtScene } from "./basketball-fullcourt-scene.js"
 import { positions, teams, teamOf, roleFor } from "./basketball-team-ai.js"
 
 const elements = Object.fromEntries([
-  "arena", "menu", "camera-options", "first-person", "third-person", "full-status", "full-entry", "full-lobby", "full-create", "full-join", "full-code",
+  "arena", "menu", "camera-options", "first-person", "third-person", "full-status", "full-entry", "full-lobby", "full-create", "full-reopen", "full-join", "full-code",
   "full-invite", "full-court-theme", "full-copy", "full-roster", "full-start", "full-rematch", "full-exit",
   "blue-score", "red-score", "clock", "role", "play-state", "callout", "dunk-hint", "meter", "meter-label", "needle", "full-touch-steal", "full-touch-spin",
 ].map((id) => [id, document.getElementById(id)]))
@@ -46,6 +46,31 @@ let lastInput = ""
 let firstPerson = false
 let lastCall = ""
 let callUntil = 0
+
+const savedRoomKey = "basketball.fullcourt.ownedRooms"
+let ownedRooms = []
+try {
+  const saved = JSON.parse(localStorage.getItem(savedRoomKey) ?? "[]")
+  if (Array.isArray(saved)) ownedRooms = saved.filter((room) =>
+    room && /^[0-9A-F]{6}$/.test(room.code) && /^[0-9a-f]{48}$/.test(room.token))
+} catch {
+  // Room selection also works when browser storage is unavailable.
+}
+
+function refreshReopenButton() {
+  const previous = ownedRooms[0]
+  const button = elements["full-reopen"]
+  button.hidden = !previous
+  if (previous) button.textContent = "继续使用房间 " + previous.code
+}
+
+function roomIntent(code) {
+  const normalized = code.trim().toUpperCase()
+  const saved = ownedRooms.find((room) => room.code === normalized)
+  return saved ? { type: "reopen", ...saved } : { type: "join", code: normalized }
+}
+
+refreshReopenButton()
 
 function send(message) {
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ ...message, mode: "fullcourt" }))
@@ -150,6 +175,12 @@ function connect(intent) {
     const message = JSON.parse(data)
     if (message.type === "membership") {
       membership = message
+      if (message.owner) {
+        const { code, token } = message
+        ownedRooms = [{ code, token }, ...ownedRooms.filter((room) => room.code !== code)]
+        try { localStorage.setItem(savedRoomKey, JSON.stringify(ownedRooms)) } catch {}
+        refreshReopenButton()
+      }
       deadline = 0
       lastInput = ""
       const url = new URL(location.href)
@@ -174,15 +205,18 @@ function connect(intent) {
     deadline ||= performance.now() + 18_000
     retry = setTimeout(() => {
       if (performance.now() > deadline) reset("重连超时")
-      else connect({ type: "resume", code: membership.code, token: membership.token })
+      else connect({ type: membership.owner ? "reopen" : "resume", code: membership.code, token: membership.token })
     }, 650)
   })
 }
 
+elements["full-reopen"].addEventListener("click", () => {
+  if (ownedRooms[0]) connect(roomIntent(ownedRooms[0].code))
+})
 elements["full-create"].addEventListener("click", () => connect({ type: "create" }))
 elements["full-join"].addEventListener("submit", (event) => {
   event.preventDefault()
-  connect({ type: "join", code: elements["full-code"].value })
+  connect(roomIntent(elements["full-code"].value))
 })
 elements["full-copy"].addEventListener("click", async () => {
   try {
@@ -244,5 +278,5 @@ engine.onUpdate((dt) => {
   elements.needle.style.left = Math.min(1, state.charge / timing.limit) * 100 + "%"
 })
 const invitedRoom = new URL(location.href).searchParams.get("room")
-if (invitedRoom) connect({ type: "join", code: invitedRoom })
+if (invitedRoom) connect(roomIntent(invitedRoom))
 engine.start()

@@ -1,3 +1,4 @@
+import { openFullcourtRoomStorage } from "./basketball-room-storage.js"
 import { isCourtTheme } from "./basketball-court-themes.js"
 import { randomBytes } from "node:crypto"
 import { Group, Vector3 } from "three"
@@ -8,6 +9,7 @@ import { packPose, poseNodes } from "./basketball-wire.js"
 
 export function createFullcourtRooms(send, codeInUse) {
   const rooms = new Map()
+  const savedRooms = openFullcourtRoomStorage()
   const capacity = positions.length * teams.length
   const direction = new Vector3()
   const reconnectTime = 20_000
@@ -38,17 +40,39 @@ export function createFullcourtRooms(send, codeInUse) {
     socket.fullRoom = room
     socket.fullMember = member
     room.activity = Date.now()
-    send(socket, { type: "membership", code: room.code, token: member.token })
+    send(socket, { type: "membership", code: room.code, token: member.token, owner: member.token === room.ownerToken })
     updateLobby(room)
   }
 
-  function create() {
-    let code
-    do code = randomBytes(3).toString("hex").toUpperCase()
-    while (rooms.has(code) || codeInUse(code))
-    const room = { code, members: new Map(), host: null, status: "lobby", theme: "default", activity: Date.now(), tick: 0, matchId: 0 }
+  function activate(saved) {
+    const { code, token: ownerToken, theme } = saved
+    const room = { code, ownerToken, members: new Map(), host: null, status: "lobby", theme,
+      activity: Date.now(), tick: 0, matchId: 0 }
     rooms.set(code, room)
     return room
+  }
+
+  function save(socket, record) {
+    try {
+      savedRooms.save(record)
+      return true
+    } catch (error) {
+      console.error("保存全场房间失败", error)
+      send(socket, { type: "error", reason: "无法保存全场房间，请稍后重试" })
+      return false
+    }
+  }
+
+  function create(socket) {
+    let code
+    do code = randomBytes(3).toString("hex").toUpperCase()
+    while (savedRooms.has(code) || codeInUse(code))
+    const token = randomBytes(24).toString("hex")
+    const saved = { code, token, theme: "default", slot: -1 }
+    if (!save(socket, saved)) return
+    const room = activate(saved)
+    room.host = { token, slot: -1 }
+    attach(room, socket, room.host)
   }
 
   function start(room) {
@@ -118,11 +142,13 @@ export function createFullcourtRooms(send, codeInUse) {
         if ([...room.members.values()].some((other) => other !== member && other.slot === slot)) {
           send(socket, { type: "notice", reason: "这个位置已被选中" })
         } else {
+          if (member.token === room.ownerToken && !save(socket, { ...savedRooms.get(room.code), slot })) return true
           member.slot = slot
           room.activity = now
           updateLobby(room)
         }
       } else if (message.type === "court-theme" && room.status === "lobby" && room.host === member && isCourtTheme(message.theme)) {
+        if (!save(socket, { ...savedRooms.get(room.code), theme: message.theme })) return true
         room.theme = message.theme
         room.activity = now
         updateLobby(room)
@@ -136,14 +162,37 @@ export function createFullcourtRooms(send, codeInUse) {
     }
 
     if (message.type === "create" && rooms.size < 64) {
-      const next = create()
-      const host = { token: randomBytes(24).toString("hex"), slot: -1 }
-      next.host = host
-      attach(next, socket, host)
+      create(socket)
       return true
     }
     const code = typeof message.code === "string" ? message.code.trim().toUpperCase() : ""
     const next = rooms.get(code)
+    const saved = savedRooms.get(code)
+    if (message.type === "reopen" && saved && saved.token === message.token) {
+      if (!next && rooms.size >= 64) {
+        send(socket, { type: "error", reason: "当前开放的房间已满，请稍后重试" })
+        return true
+      }
+      const active = next ?? activate(saved)
+      let owner = active.members.get(saved.token)
+      if (!owner) {
+        const occupied = [...active.members.values()].some((entry) => entry.slot === saved.slot)
+        const slot = occupied ? -1 : saved.slot
+        if (active.members.size >= capacity || (active.status === "playing" && slot < 0)) {
+          send(socket, { type: "error", reason: "房间正在比赛或已满，请等本局结束再返回" })
+          return true
+        }
+        owner = { token: saved.token, slot }
+      }
+      const oldConnection = owner.socket
+      active.host = owner
+      attach(active, socket, owner)
+      if (oldConnection) {
+        send(oldConnection, { type: "error", reason: "房主已在另一个页面打开此房间" })
+        oldConnection.close(1000)
+      }
+      return true
+    }
     if (message.type === "resume") {
       const previous = next?.members.get(message.token)
       if (previous && !previous.socket && now - previous.offlineAt < reconnectTime) {
@@ -156,7 +205,10 @@ export function createFullcourtRooms(send, codeInUse) {
       if (!next.host.socket) { next.host = socket.fullMember; updateLobby(next) }
       return true
     }
-    send(socket, { type: "error", reason: "全场房间不存在、已满或已开赛" })
+    const reason = message.type === "reopen" && (!saved || saved.token !== message.token) ? "已保存的房间无法恢复"
+      : saved && !next ? "房间尚未开放，请等创建者打开房间"
+      : "全场房间不存在、已满或已开赛"
+    send(socket, { type: "error", reason })
     return true
   }
 
@@ -209,5 +261,5 @@ export function createFullcourtRooms(send, codeInUse) {
     }
   }
 
-  return { handle, detach, step, has: (code) => rooms.has(code) }
+  return { handle, detach, step, has: (code) => savedRooms.has(code) }
 }

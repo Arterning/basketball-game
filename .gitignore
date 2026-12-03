@@ -1,1 +1,4 @@
 node_modules/
+
+.fullcourt-rooms.json
+.fullcourt-rooms.json.tmp

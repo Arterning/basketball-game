@@ -261,3 +261,5 @@ body.online .offline-only { display: none; }
   .mode-picker nav { grid-template-columns: 1fr; }
   .mode-picker { align-content: start; padding-block: 36px; }
 }
+
+#full-reopen { margin: 0 8px 8px 0; }
