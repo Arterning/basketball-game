@@ -46,6 +46,19 @@ export function botShotChance(slot, distance, defenderGap) {
   return accuracy * (1 - contest * 0.46)
 }
 
+export function dunkPressure(players, slot) {
+  const shooter = players[slot].actor.root.position
+  const team = teamOf(slot)
+  let pressure = 0
+  for (const [index, defender] of players.entries()) {
+    if (teamOf(index) === team || (defender.fallen && defender.stagger)) continue
+    const position = defender.actor.root.position
+    const gap = Math.hypot(position.x - shooter.x, position.z - shooter.z)
+    pressure += Math.max(0, Math.min(1, (2.1 - gap) / 1.25))
+  }
+  return pressure
+}
+
 export function teamAI(state, player, slot, aim, dt, elapsed) {
   const { players, owner, ball, attackingTeam, flight } = state
   const team = teamOf(slot)
@@ -59,7 +72,9 @@ export function teamAI(state, player, slot, aim, dt, elapsed) {
   if (owner === slot) {
     if (inFullcourtDunkZone(position, team)) {
       aim.copy(position)
-      if (player.heldFor > 0.24) return "dunk"
+      if (player.heldFor > 0.24 && dunkPressure(players, slot) < 1.45) return "dunk"
+      if (player.heldFor > 0.72) return "shoot"
+      if (player.heldFor > 0.34) return "pass"
       return
     }
     const obstacle = players.find((other, index) => {

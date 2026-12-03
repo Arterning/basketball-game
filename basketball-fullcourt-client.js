@@ -7,7 +7,7 @@ import { positions, teams, teamOf, roleFor } from "./basketball-team-ai.js"
 const elements = Object.fromEntries([
   "arena", "menu", "camera-options", "first-person", "third-person", "full-status", "full-entry", "full-lobby", "full-create", "full-join", "full-code",
   "full-invite", "full-copy", "full-roster", "full-start", "full-rematch", "full-exit",
-  "blue-score", "red-score", "clock", "role", "play-state", "callout", "dunk-hint", "meter", "needle", "full-touch-steal", "full-touch-spin",
+  "blue-score", "red-score", "clock", "role", "play-state", "callout", "dunk-hint", "meter", "meter-label", "needle", "full-touch-steal", "full-touch-spin",
 ].map((id) => [id, document.getElementById(id)]))
 const score = document.querySelector(".scoreboard")
 const green = elements.meter.querySelector(".green")
@@ -226,11 +226,13 @@ engine.onUpdate((dt) => {
   elements["full-touch-steal"].textContent = defense ? "抢断" : "胯下"
   elements["full-touch-steal"].disabled = (!holding || state.gathered) && !defense
   elements["full-touch-spin"].disabled = !holding || state.gathered
-  elements["dunk-hint"].hidden = !holding || !state.dunkReady
-  elements.meter.hidden = !holding || state.charge <= 0 || state.dunkReady
-  green.style.left = (0.56 - state.window) / 0.95 * 100 + "%"
-  green.style.width = 2 * state.window / 0.95 * 100 + "%"
-  elements.needle.style.left = state.charge / 0.95 * 100 + "%"
+  const timing = state.dunkMeter ?? { ideal: 0.56, limit: 0.95, window: state.window }
+  elements["dunk-hint"].hidden = !holding || !state.dunkReady || state.charge > 0
+  elements.meter.hidden = !holding || state.charge <= 0
+  elements["meter-label"].textContent = state.dunkMeter ? "扣篮时机 · 绿区松手" : "投篮时机"
+  green.style.left = (timing.ideal - timing.window) / timing.limit * 100 + "%"
+  green.style.width = 2 * timing.window / timing.limit * 100 + "%"
+  elements.needle.style.left = Math.min(1, state.charge / timing.limit) * 100 + "%"
 })
 const invitedRoom = new URL(location.href).searchParams.get("room")
 if (invitedRoom) connect({ type: "join", code: invitedRoom })
