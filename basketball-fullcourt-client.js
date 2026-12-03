@@ -66,7 +66,7 @@ function renderLobby() {
   const status = elements["full-status"]
   if (waiting) {
     const identity = lobby.host ? "你是房主。" : ""
-    const instruction = lobby.slot < 0 ? "请选择队伍和位置。"
+    const instruction = lobby.slot < 0 ? "请选择队伍和位置。标为「机器人」的位置均可选择。"
       : !lobby.canStart ? "正在等待其他玩家选位或重连。"
       : lobby.host ? "所有玩家已选位，可以开始比赛。" : "所有玩家已选位，等待房主点击开始比赛。"
     status.textContent = identity + instruction
@@ -80,7 +80,9 @@ function renderLobby() {
     const selected = slot === lobby.slot
     button.disabled = !waiting || (occupant !== "bot" && !selected)
     button.setAttribute("aria-pressed", selected)
-    button.title = "移动速度 " + Math.round(roleFor(team * positions.length + role).speed * 100) + "%（相对基础速度）"
+    button.title = occupant === "human" && !selected ? "这个位置已由其他玩家选择"
+      : occupant === "away" ? "这个位置正在等待玩家重连"
+      : "移动速度 " + Math.round(roleFor(slot).speed * 100) + "%（相对基础速度）"
     button.textContent = positions[slot % positions.length] + " · " + roleFor(slot).height + " cm" + (selected ? " · 你" : occupant === "human" ? " · 真人" : occupant === "away" ? " · 重连中" : " · 机器人")
   })
 }
@@ -93,7 +95,6 @@ for (const [team, name] of teams.entries()) {
   for (const [role, position] of positions.entries()) {
     const button = document.createElement("button")
     button.type = "button"
-    button.title = "移动速度 " + Math.round(roleFor(team * positions.length + role).speed * 100) + "%（相对基础速度）"
     button.textContent = position
     button.addEventListener("click", () => send({ type: "select", slot: team * positions.length + role }))
     column.append(button)
