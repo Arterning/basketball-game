@@ -6,7 +6,16 @@ export const fullLength = court.length * 2
 export const basketZ = (team) => (team === 0 ? -1 : 1) * (court.length / 2 - court.rimZ)
 export const teamOf = (slot) => Math.floor(slot / positions.length)
 const lanes = [0, -4.5, 4.5, -2.5, 2]
-const lead = [-2, 2.4, 3.2, 4, 5.4]
+const attackDepth = [3.4, 6.4, 7.2, 9.1, 10.8]
+const defenseDepth = [2.8, 5.3, 5.9, 8.3, 10.2]
+
+export function formationSpot(team, role, attacking) {
+  const direction = team === 0 ? -1 : 1
+  return {
+    x: lanes[role] * direction,
+    z: direction * (attacking ? attackDepth[role] : -defenseDepth[role]),
+  }
+}
 export const roles = [
   { speed: 1.05, shooting: 0, jump: 0.95 },
   { speed: 1.02, shooting: 0.025, jump: 0.94 },
@@ -15,7 +24,7 @@ export const roles = [
   { speed: 0.96, shooting: -0.012, jump: 1.15 },
 ]
 
-export function teamAI(state, player, slot, aim, dt) {
+export function teamAI(state, player, slot, aim, dt, elapsed, inboundTeam) {
   const { players, owner, ball, attackingTeam, flight } = state
   const team = teamOf(slot)
   const direction = team === 0 ? -1 : 1
@@ -24,6 +33,12 @@ export function teamAI(state, player, slot, aim, dt) {
   const position = player.actor.root.position
   const hoop = basketZ(team)
   const distance = Math.hypot(position.x, position.z - hoop)
+
+  if (inboundTeam !== null) {
+    const spot = formationSpot(team, role, team === inboundTeam)
+    aim.set(spot.x, 0, spot.z)
+    return
+  }
 
   if (owner === slot) {
     const obstacle = players.find((other, index) => {
@@ -60,23 +75,30 @@ export function teamAI(state, player, slot, aim, dt) {
       return
     }
   }
+  const threat = handler?.actor.root.position ?? ball
+  const progress = threat.z * direction
   if (attackingTeam === team) {
-    const advance = (handler?.actor.root.position.z ?? ball.z) * direction
-    const depth = Math.min(Math.abs(hoop) - (role < 3 ? 4.7 : 2), advance + lead[role])
-    aim.set(lanes[role] * direction, 0, direction * depth)
+    const spot = formationSpot(team, role, true)
+    const motion = progress > 1 ? Math.sin(elapsed * 1.5 + role * 1.9) : 0
+    const x = spot.x + motion * (role === 0 ? 1.55 : 0.85)
+    const depth = attackDepth[role] + motion * (role < 3 ? 0.85 : 1.25)
+    aim.set(x, 0, direction * depth)
     return
   }
-  const opponents = players.filter((_, index) => teamOf(index) !== team)
-  const threat = handler?.actor.root.position ?? ball
-  const defenders = players.filter((_, index) => teamOf(index) === team)
-  const ordered = defenders.sort((a, b) => a.actor.root.position.distanceToSquared(threat) - b.actor.root.position.distanceToSquared(threat))
-  const primary = ordered[0]
-  const primaryRole = defenders.indexOf(primary)
-  const holderRole = owner % positions.length
-  const mark = !handler ? opponents[role] : primary === player ? handler
-    : opponents[role === holderRole ? primaryRole : role]
-  const target = mark.actor.root.position
-  aim.set(target.x * 0.92, 0, target.z - direction * (mark === handler ? 0.87 : 1.1))
-  if (mark === handler && player.cooldown <= 0 && position.distanceTo(target) < 1.12 && Math.random() < dt * 0.95) return "steal"
-  if (flight?.kind === "pass" && player.cooldown <= 0 && position.distanceTo(ball) < 1.25) return "steal"
+
+  const spot = formationSpot(team, role, false)
+  const enteredHalf = progress < -0.15
+  if (enteredHalf && handler) {
+    const defenders = players.filter((other, index) => teamOf(index) === team && !other.human)
+    const primary = defenders.reduce((nearest, other) => !nearest ||
+      other.actor.root.position.distanceToSquared(threat) < nearest.actor.root.position.distanceToSquared(threat) ? other : nearest, null)
+    if (primary === player) {
+      aim.set(threat.x, 0, direction * Math.min(-0.6, progress - 0.87))
+      if (player.cooldown <= 0 && position.distanceTo(threat) < 1.12 && Math.random() < dt * 0.95) return "steal"
+      return
+    }
+  }
+  const shift = enteredHalf ? Math.max(-1.5, Math.min(1.5, threat.x * 0.26)) : 0
+  aim.set(spot.x + shift, 0, spot.z)
+  if (flight?.kind === "pass" && ball.z * direction < 0 && player.cooldown <= 0 && position.distanceTo(ball) < 1.25) return "steal"
 }

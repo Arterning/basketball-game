@@ -1,7 +1,7 @@
 import { Vector3, Line3, MathUtils } from "three"
 import { court } from "./court.js"
 import { applyCourtSteps, runSpeed, sprintSpeed, strideRadiansPerMeter } from "./basketball-gait.js"
-import { positions, teams, roles, fullLength, basketZ, teamOf, teamAI } from "./basketball-team-ai.js"
+import { positions, teams, roles, fullLength, basketZ, teamOf, teamAI, formationSpot } from "./basketball-team-ai.js"
 
 import { dribbleMoves } from "./basketball-dribble.js"
 
@@ -51,7 +51,9 @@ export function createFullcourt(actors, ballObject) {
       const role = slot % positions.length
       const side = teamOf(slot)
       const ownSign = side === 0 ? 1 : -1
-      player.actor.root.position.set([0, -4, 4, -2.2, 2.2][role] * ownSign, 0,
+      const spot = formationSpot(side, role, side === team)
+      if (baseline) player.actor.root.position.set(spot.x, 0, spot.z)
+      else player.actor.root.position.set([0, -4, 4, -2.2, 2.2][role] * ownSign, 0,
         ownSign * (side === team ? [2.6, 0.8, 0.8, -1.6, -2.5][role] : [1, 2.8, 2.8, 4.3, 5.1][role]))
       player.actor.root.rotation.y = side === 0 ? Math.PI : 0
       player.velocity.set(0, 0, 0)
@@ -243,6 +245,7 @@ export function createFullcourt(actors, ballObject) {
         else {
           loose(callout)
           nextInbound = 1 - team
+          state.attackingTeam = nextInbound
         }
       } else loose("篮板球")
       return
@@ -318,19 +321,14 @@ export function createFullcourt(actors, ballObject) {
   function step(dt, controls) {
     if (winner !== null) return
     elapsed += dt
-    if (nextInbound !== null) {
-      updateBall(dt)
-      if (state.flight.time >= state.flight.duration) inboundTo(nextInbound, true)
-      return
-    }
     if (inbound > 0) {
       inbound -= dt
       players.forEach((player, slot) => pose(player, slot, dt))
       updateBall(dt)
       return
     }
-    remaining -= dt
-    if (remaining <= 0 && state.flight?.kind !== "shot") {
+    if (nextInbound === null) remaining -= dt
+    if (nextInbound === null && remaining <= 0 && state.flight?.kind !== "shot") {
       callout = "进攻超时"
       inboundTo(1 - state.attackingTeam)
       return
@@ -347,7 +345,7 @@ export function createFullcourt(actors, ballObject) {
       player.jump = Math.max(0, player.jump - dt)
       player.cooldown = Math.max(0, player.cooldown - dt)
       const holding = state.owner === slot
-      const decision = control ? null : teamAI(state, player, slot, target, dt)
+      const decision = control ? null : teamAI(state, player, slot, target, dt, elapsed, nextInbound)
       if (control) player.velocity.set(control.x, 0, control.z).clampLength(0, 1)
       else player.velocity.subVectors(target, position).setY(0).clampLength(0, 1)
       const roleSpeed = roles[slot % positions.length].speed
@@ -384,7 +382,7 @@ export function createFullcourt(actors, ballObject) {
       } else {
         finishDribble(player)
         if (player.sprint) player.velocity.copy(player.dashDirection).multiplyScalar(sprintSpeed * roleSpeed)
-        if (teamOf(slot) === state.attackingTeam) continue
+        if (nextInbound !== null || teamOf(slot) === state.attackingTeam) continue
         if (!player.cooldown && (decision === "steal" || control?.taps.has("steal"))) {
           player.swipe = 0.32
           player.cooldown = 0.62
@@ -414,6 +412,10 @@ export function createFullcourt(actors, ballObject) {
       pose(player, slot, dt)
     }
     updateBall(dt)
+    if (nextInbound !== null) {
+      if (state.flight.time >= state.flight.duration) inboundTo(nextInbound, true)
+      return
+    }
     const holder = players[state.owner]
     if (holder?.dribble && holder.dribble.time >= holder.dribble.duration) finishDribble(holder)
     ballPath.set(lastBall, ball)
