@@ -1,3 +1,4 @@
+import { isCourtTheme } from "./basketball-court-themes.js"
 import { randomBytes } from "node:crypto"
 import { Group, Vector3 } from "three"
 import { createFullcourt, fullActions, fullHeldSkills } from "./basketball-fullcourt.js"
@@ -13,7 +14,7 @@ export function createFullcourtRooms(send, codeInUse) {
 
   function updateLobby(room) {
     for (const member of room.members.values()) {
-      send(member.socket, { type: "lobby", code: room.code, status: room.status,
+      send(member.socket, { type: "lobby", code: room.code, status: room.status, theme: room.theme,
         host: room.host === member, slot: member.slot,
         roster: Array.from({ length: capacity }, (_, slot) => {
           const occupant = [...room.members.values()].find((entry) => entry.slot === slot)
@@ -45,7 +46,7 @@ export function createFullcourtRooms(send, codeInUse) {
     let code
     do code = randomBytes(3).toString("hex").toUpperCase()
     while (rooms.has(code) || codeInUse(code))
-    const room = { code, members: new Map(), host: null, status: "lobby", activity: Date.now(), tick: 0, matchId: 0 }
+    const room = { code, members: new Map(), host: null, status: "lobby", theme: "default", activity: Date.now(), tick: 0, matchId: 0 }
     rooms.set(code, room)
     return room
   }
@@ -121,6 +122,10 @@ export function createFullcourtRooms(send, codeInUse) {
           room.activity = now
           updateLobby(room)
         }
+      } else if (message.type === "court-theme" && room.status === "lobby" && room.host === member && isCourtTheme(message.theme)) {
+        room.theme = message.theme
+        room.activity = now
+        updateLobby(room)
       } else if (message.type === "start" && room.status === "lobby" && room.host === member) start(room)
       else if (message.type === "rematch" && room.status === "finished" && room.host === member) {
         room.status = "lobby"

@@ -1,12 +1,13 @@
 import { createEngine } from "./engine/engine.js"
 import { createInput } from "./engine/input.js"
 import { fullActions, fullHeldSkills } from "./basketball-fullcourt.js"
+import { courtThemes } from "./basketball-court-themes.js"
 import { createFullcourtScene } from "./basketball-fullcourt-scene.js"
 import { positions, teams, teamOf, roleFor } from "./basketball-team-ai.js"
 
 const elements = Object.fromEntries([
   "arena", "menu", "camera-options", "first-person", "third-person", "full-status", "full-entry", "full-lobby", "full-create", "full-join", "full-code",
-  "full-invite", "full-copy", "full-roster", "full-start", "full-rematch", "full-exit",
+  "full-invite", "full-court-theme", "full-copy", "full-roster", "full-start", "full-rematch", "full-exit",
   "blue-score", "red-score", "clock", "role", "play-state", "callout", "dunk-hint", "meter", "meter-label", "needle", "full-touch-steal", "full-touch-spin",
 ].map((id) => [id, document.getElementById(id)]))
 const score = document.querySelector(".scoreboard")
@@ -59,9 +60,16 @@ function setCameraMode(enabled) {
 elements["first-person"].addEventListener("click", () => setCameraMode(true))
 elements["third-person"].addEventListener("click", () => setCameraMode(false))
 
+const themePicker = elements["full-court-theme"]
+for (const [name, { label }] of Object.entries(courtThemes)) themePicker.add(new Option(label, name))
+themePicker.addEventListener("change", () => send({ type: "court-theme", theme: themePicker.value }))
+
 function renderLobby() {
   const playing = lobby.status === "playing"
   const waiting = lobby.status === "lobby"
+  themePicker.value = lobby.theme
+  themePicker.disabled = !waiting || !lobby.host
+  scene.setTheme(lobby.theme)
   elements.menu.hidden = playing
   score.hidden = elements["camera-options"].hidden = !playing
   elements["full-entry"].hidden = true
@@ -118,6 +126,7 @@ function reset(reason) {
   socket = membership = lobby = snapshot = null
   connection?.close()
   deadline = 0
+  scene.setTheme("default")
   elements.menu.hidden = false
   score.hidden = elements["camera-options"].hidden = elements.meter.hidden = elements["dunk-hint"].hidden = true
   elements["full-entry"].hidden = false

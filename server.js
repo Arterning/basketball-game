@@ -14,9 +14,9 @@ const root = fileURLToPath(new URL(".", import.meta.url))
 const vendor = resolve(root, "node_modules/three")
 const staticFiles = new Set(["index.html", "style.css", "report.js", "basketball.js", "court.js",
   "net.js", "basketball-gait.js", "basketball-dribble.js", "basketball-dunk-effects.js", "basketball-match.js", "basketball-online.js", "basketball-wire.js", "welcome.js",
-  "fullcourt.html", "basketball-fullcourt-client.js", "basketball-fullcourt-scene.js",
+  "fullcourt.html", "basketball-court-themes.js", "assets/lakers-logo.svg", "assets/celtics-logo.svg", "basketball-fullcourt-client.js", "basketball-fullcourt-scene.js",
   "basketball-fullcourt.js", "basketball-team-ai.js"])
-const mime = { html: "text/html", css: "text/css", js: "text/javascript" }
+const mime = { html: "text/html", css: "text/css", js: "text/javascript", svg: "image/svg+xml" }
 const rooms = new Map()
 const stepTime = 1 / 60
 const reconnectTime = 20_000

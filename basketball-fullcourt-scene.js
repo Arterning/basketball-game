@@ -2,6 +2,7 @@ import * as THREE from "three"
 import { buildCourt, court, makeBall, makePlayer } from "./court.js"
 import { positions, teams, teamOf, heightScaleFor, basketZ } from "./basketball-team-ai.js"
 import { poseNodes } from "./basketball-wire.js"
+import { buildThemedFloor, courtThemes, isCourtTheme } from "./basketball-court-themes.js"
 import { createDunkEffects } from "./basketball-dunk-effects.js"
 
 export function createFullcourtScene(engine) {
@@ -12,7 +13,7 @@ export function createFullcourtScene(engine) {
     half.position.z = index === 0 ? -court.length / 2 : court.length / 2
     half.rotation.y = index * Math.PI
     engine.scene.add(half)
-    return { half, net: buildCourt(half, { fullHalf: true, lighting: false }).net }
+    return { half, ...buildCourt(half, { fullHalf: true, lighting: false }) }
   })
   const center = new THREE.Mesh(new THREE.RingGeometry(1.52, 1.57, 64), new THREE.MeshBasicMaterial({ color: "#fff2d8" }))
   center.rotation.x = -Math.PI / 2
@@ -51,6 +52,23 @@ export function createFullcourtScene(engine) {
   const localPrevious = new THREE.Vector3()
   let matchId
   let shownDunk = 0
+
+  const themedFloors = new Map()
+  let themeName = "default"
+
+  function setTheme(name) {
+    if (!isCourtTheme(name) || name === themeName) return
+    const previousFloor = themedFloors.get(themeName)
+    if (previousFloor) previousFloor.visible = false
+    themeName = name
+    if (name !== "default" && !themedFloors.has(name)) {
+      const anisotropy = engine.renderer?.capabilities.getMaxAnisotropy() ?? 4
+      themedFloors.set(name, buildThemedFloor(engine.scene, name, court.width, court.length * 2, anisotropy))
+    }
+    const floor = themedFloors.get(name)
+    if (floor) floor.visible = true
+    for (const { paint } of nets) paint.color.set(courtThemes[name].accent ?? "#327984")
+  }
 
   function frame(snapshot, slot, dt) {
     if (!snapshot || slot < 0) return
@@ -135,5 +153,5 @@ export function createFullcourtScene(engine) {
     return inputDirection.set(-forward.z * x - forward.x * y, forward.x * x - forward.z * y)
   }
 
-  return { frame, setFirstPerson, movementFor }
+  return { frame, setFirstPerson, movementFor, setTheme }
 }

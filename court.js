@@ -94,7 +94,7 @@ export function buildCourt(scene, { fullHalf = false, lighting = true } = {}) {
       box(scene, seat, side * (9.2 + step * 0.69), 0.04 + step * 0.26, -0.4, 0.69, 0.34 + step * 0.52, 13)
     }
   }
-  if (!lighting) return { net, dunkZone: zone }
+  if (!lighting) return { net, dunkZone: zone, paint }
   scene.add(new THREE.HemisphereLight("#e9f6ff", "#ab7351", 2.35))
   const sun = new THREE.DirectionalLight("#fff0d1", 2.4)
   sun.position.set(-6, 13, 7)
@@ -103,7 +103,7 @@ export function buildCourt(scene, { fullHalf = false, lighting = true } = {}) {
   sun.shadow.mapSize.set(1024, 1024)
   sun.shadow.normalBias = 0.035
   scene.add(sun)
-  return { net, dunkZone: zone }
+  return { net, dunkZone: zone, paint }
 }
 
 function joint(parent, x, y, z = 0) {
