@@ -371,15 +371,17 @@ export function createFullcourt(actors, ballObject) {
       return
     }
     if (flight.kind === "pass") {
-      const receiver = players[flight.receiver].actor.root.position
-      if (Math.hypot(receiver.x - ball.x, receiver.z - ball.z) < 1.45) acquire(flight.receiver)
+      const { actor, fallen, stagger } = players[flight.receiver]
+      const receiver = actor.root.position
+      if (!(fallen && stagger) && Math.hypot(receiver.x - ball.x, receiver.z - ball.z) < 1.45) acquire(flight.receiver)
       else loose("传球落地")
       return
     }
     if (elapsed < pickupAfter) return
     let nearest = -1
     let distance = 0.82
-    for (const [slot, { actor }] of players.entries()) {
+    for (const [slot, { actor, fallen, stagger }] of players.entries()) {
+      if (fallen && stagger) continue
       const gap = Math.hypot(actor.root.position.x - ball.x, actor.root.position.z - ball.z)
       if (gap < distance) { distance = gap; nearest = slot }
     }
@@ -389,14 +391,19 @@ export function createFullcourt(actors, ballObject) {
     callout = "拿到球权"
   }
 
-  function applyContact(attacker, defender, fallen) {
+  function applyContact(attacker, defenderSlot, fallen) {
+    const defender = players[defenderSlot]
     attacker.contactCooldown = contactCooldown
     defender.stagger = fallen ? fallDuration : shoveDuration
     defender.fallen = fallen
     defender.knockback.subVectors(defender.actor.root.position, attacker.actor.root.position).setY(0).normalize()
     defender.charge = defender.sprint = defender.swipe = defender.jump = 0
     finishDribble(defender)
-    callout = fallen ? "对抗倒地" : "对抗撞开"
+    if (fallen && state.owner === defenderSlot) {
+      loose("对抗倒地 · 掉球", closest.copy(ball).add(defender.knockback))
+      state.flight.target.x = clamp(state.flight.target.x, -laneWidth, laneWidth)
+      state.flight.target.z = clamp(state.flight.target.z, -endLine, endLine)
+    } else callout = fallen ? "对抗倒地" : "对抗撞开"
   }
 
   function resolveContact(controls, dt) {
@@ -411,7 +418,7 @@ export function createFullcourt(actors, ballObject) {
       if (!control && !holding && state.owner < 0) continue
       const direction = control?.contactDirection
       const origin = player.actor.root.position
-      let chosen = null
+      let chosen = -1
       let nearest = contactReach
       for (const [index, other] of players.entries()) {
         if (teamOf(index) === team || other.stagger || other.jump || other.landingTime ||
@@ -420,10 +427,10 @@ export function createFullcourt(actors, ballObject) {
         target.subVectors(other.actor.root.position, origin).setY(0)
         const gap = target.length()
         if (gap < 0.001 || gap > nearest || (direction && target.dot(direction) < gap * 0.57)) continue
-        chosen = other
+        chosen = index
         nearest = gap
       }
-      if (chosen && (control || Math.random() < dt * (holding ? 0.52 : 0.33))) {
+      if (chosen >= 0 && (control || Math.random() < dt * (holding ? 0.52 : 0.33))) {
         applyContact(player, chosen, control ? Boolean(direction) : Math.random() < 0.28)
       }
     }
@@ -638,7 +645,7 @@ export function createFullcourt(actors, ballObject) {
   return {
     start() { scores = [0, 0]; winner = dunkImpact = null; dunkCount = 0; callout = ""; elapsed = 0; inboundTo(0) },
     step, passTarget,
-    state: () => ({ scores, winner, dunkImpact, owner: state.owner, attackingTeam: state.attackingTeam, remaining, callout, inbounding: Boolean(restart),
+    state: () => ({ scores, winner, dunkImpact, owner: state.owner, attackingTeam: state.attackingTeam, remaining, callout, inbounding: Boolean(restart), looseBall: !restart && state.flight?.kind === "loose",
       gathered: state.owner >= 0 && players[state.owner].gathered,
       dunkReady: state.owner >= 0 && !restart && !players[state.owner].gathered && inFullcourtDunkZone(players[state.owner].actor.root.position, state.attackingTeam),
       charge: state.owner >= 0 ? players[state.owner].charge : 0,
