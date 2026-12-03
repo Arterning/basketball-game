@@ -302,10 +302,12 @@ export function createFullcourt(actors, ballObject) {
       actor.elbows[index].rotation.x = jump ? -0.18 : -0.38
       if (dip) arm.rotation.x -= (index === dribble.to ? 0.48 : 0.32) * dip
       const reaching = index === player.swipeHand && player.swipe > 0.055 && player.swipe < 0.26
-      if (reaching) {
+      const contesting = defending && jump && state.flight?.kind === "shot" &&
+        Math.hypot(ball.x - actor.root.position.x, ball.z - actor.root.position.z) < 1.25
+      if (reaching || contesting) {
         actor.torso.worldToLocal(hand.copy(ball)).sub(arm.position).normalize()
         arm.quaternion.setFromUnitVectors(downArm, hand)
-        actor.elbows[index].rotation.x = -0.10
+        actor.elbows[index].rotation.x = contesting ? -0.04 : -0.10
       }
       actor.legs[index].rotation.set(-0.22, 0, side * (defending ? 0.22 : 0.10))
       actor.knees[index].rotation.set(0.50, 0, 0)
@@ -388,7 +390,7 @@ export function createFullcourt(actors, ballObject) {
           player.cooldown = 0.62
           player.swipeHand = player.actor.hands[0].getWorldPosition(hand).distanceToSquared(ball) <
             player.actor.hands[1].getWorldPosition(closest).distanceToSquared(ball) ? 0 : 1
-        } else if (!player.cooldown && control?.taps.has("jump")) {
+        } else if (!player.cooldown && (decision === "block" || control?.taps.has("jump"))) {
           player.jump = 0.60
           player.cooldown = 0.78
         }

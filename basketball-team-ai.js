@@ -61,6 +61,23 @@ export function teamAI(state, player, slot, aim, dt, elapsed, inboundTeam) {
         (distance < 8 && player.heldFor > 4))) return "pass"
     return
   }
+  if (team !== attackingTeam && (handler?.charge > 0 || flight?.kind === "shot")) {
+    const shot = flight?.kind === "shot" ? flight : null
+    const origin = shot?.origin ?? handler.actor.root.position
+    const dx = (shot?.target.x ?? 0) - origin.x
+    const dz = (shot?.target.z ?? basketZ(attackingTeam)) - origin.z
+    const distance = Math.hypot(dx, dz)
+    if (distance > 0.2 && (!shot || shot.time < 0.06)) {
+      const forward = ((position.x - origin.x) * dx + (position.z - origin.z) * dz) / distance
+      const reach = Math.max(0.76, Math.min(1.4, forward))
+      aim.set(origin.x + dx / distance * reach, 0, origin.z + dz / distance * reach)
+      const gap = Math.hypot(position.x - aim.x, position.z - aim.z)
+      if (gap < 0.95 && forward > 0.2) {
+        if (!player.cooldown && (shot || handler.charge >= 0.43)) return "block"
+        return
+      }
+    }
+  }
   if (flight?.kind === "pass" && flight.receiver === slot) {
     aim.copy(flight.target)
     return
