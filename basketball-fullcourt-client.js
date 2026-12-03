@@ -217,7 +217,7 @@ engine.onUpdate((dt) => {
   elements["red-score"].textContent = state.scores[1]
   elements.clock.textContent = Math.max(0, state.remaining).toFixed(1)
   elements.role.textContent = teams[teamOf(slot)] + " · " + positions[slot % positions.length]
-  elements["play-state"].textContent = state.inbounding ? "底线发球" : state.looseBall ? "争抢活球" : state.owner === slot ? (state.gathered ? "已收球 · 传球或投篮" : "持球")
+  elements["play-state"].textContent = state.inbounding ? "底线发球" : state.rebounding ? "空格抢篮板" : state.looseBall ? "争抢活球" : state.owner === slot ? (state.gathered ? "已收球 · 传球或投篮" : "持球")
     : state.attackingTeam === teamOf(slot) ? "跑位接应" : "防守"
   if (state.callout !== lastCall) { lastCall = state.callout; callUntil = now + 1000 }
   if (!deadline) elements.callout.textContent = now < callUntil ? lastCall : ""

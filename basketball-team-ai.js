@@ -133,13 +133,18 @@ export function teamAI(state, player, slot, aim, dt, elapsed) {
     aim.copy(flight.target)
     return
   }
-  if (owner < 0 && (!flight || flight.kind === "loose" || flight.kind === "shot")) {
+  if (owner < 0 && (!flight || flight.kind === "loose" || flight.kind === "shot" || flight.kind === "rebound")) {
     const target = flight?.kind === "shot" ? flight.target : ball
     const nearest = players.filter((_, index) => teamOf(index) === team)
       .sort((a, b) => a.actor.root.position.distanceToSquared(target) - b.actor.root.position.distanceToSquared(target))
       .slice(0, flight ? 2 : 1)
     if (nearest.includes(player)) {
       aim.copy(target)
+      if (flight?.kind === "rebound" && !flight.settled) {
+        aim.addScaledVector(flight.velocity, 0.17)
+        if (ball.y > 1.45 && ball.y < 3.3 && flight.velocity.y < 0 &&
+            Math.hypot(position.x - aim.x, position.z - aim.z) < 1.1 && !player.cooldown) return "rebound"
+      }
       return
     }
   }
