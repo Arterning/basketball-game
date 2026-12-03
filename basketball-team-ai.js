@@ -23,15 +23,28 @@ export function formationSpot(team, role, attacking) {
   }
 }
 export const roles = [
-  { height: 185, speed: 1.12, shooting: 0, jump: 0.95 },
-  { height: 193, speed: 1.07, shooting: 0.025, jump: 0.94 },
-  { height: 201, speed: 1.02, shooting: 0.012, jump: 1 },
-  { height: 207, speed: 0.96, shooting: 0, jump: 1.08 },
-  { height: 214, speed: 0.90, shooting: -0.012, jump: 1.15 },
+  { height: 185, speed: 1.12, shooting: 0, jump: 0.95, botAccuracy: [0.70, 0.47, 0.32] },
+  { height: 193, speed: 1.07, shooting: 0.025, jump: 0.94, botAccuracy: [0.72, 0.53, 0.39] },
+  { height: 201, speed: 1.02, shooting: 0.012, jump: 1, botAccuracy: [0.75, 0.48, 0.30] },
+  { height: 207, speed: 0.96, shooting: 0, jump: 1.08, botAccuracy: [0.80, 0.42, 0.22] },
+  { height: 214, speed: 0.90, shooting: -0.012, jump: 1.15, botAccuracy: [0.84, 0.35, 0.15] },
 ]
 
 export const roleFor = (slot) => roles[slot % positions.length]
 export const heightScaleFor = (slot) => roleFor(slot).height / 175
+
+export function botShotChance(slot, distance, defenderGap) {
+  const [close, mid, arc] = roleFor(slot).botAccuracy
+  const range = Math.max(0, distance - court.dunkRange)
+  const midRange = 4 - court.dunkRange
+  const arcRange = court.arc - 4
+  let accuracy
+  if (range <= midRange) accuracy = close + (mid - close) * range / midRange
+  else if (range <= midRange + arcRange) accuracy = mid + (arc - mid) * (range - midRange) / arcRange
+  else accuracy = arc * Math.exp(-0.40 * (distance - court.arc))
+  const contest = Math.max(0, Math.min(1, (1.9 - defenderGap) / 1.15))
+  return accuracy * (1 - contest * 0.46)
+}
 
 export function teamAI(state, player, slot, aim, dt, elapsed) {
   const { players, owner, ball, attackingTeam, flight } = state

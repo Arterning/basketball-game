@@ -1,7 +1,7 @@
 import { Vector3, Line3, MathUtils } from "three"
 import { court } from "./court.js"
 import { applyCourtSteps, runSpeed, sprintSpeed, strideRadiansPerMeter } from "./basketball-gait.js"
-import { positions, teams, roleFor, heightScaleFor, fullLength, basketZ, teamOf, teamAI, formationSpot, inFullcourtDunkZone } from "./basketball-team-ai.js"
+import { positions, teams, roleFor, heightScaleFor, fullLength, basketZ, teamOf, teamAI, formationSpot, inFullcourtDunkZone, botShotChance } from "./basketball-team-ai.js"
 
 import { dribbleMoves } from "./basketball-dribble.js"
 
@@ -123,15 +123,26 @@ export function createFullcourt(actors, ballObject) {
     return clamp(0.23 - distance * 0.014 - (pressure ? 0.067 : 0) + role.shooting + closeFinish, 0.047, 0.22)
   }
 
-  function launchShot(slot, timing) {
+  function launchShot(slot, timing, robotShot) {
     const team = teamOf(slot)
     const origin = ball.clone()
     const position = players[slot].actor.root.position
     origin.y = 1.95 * heightScaleFor(slot)
     const destination = new Vector3(0, court.rimY, basketZ(team))
     const distance = position.distanceTo(new Vector3(0, 0, destination.z))
-    const window = shotWindow(slot, distance)
-    if (Math.abs(timing - 0.56) > window || distance > 10) destination.x = (slot % 2 ? 1 : -1) * clamp(0.5 + distance * 0.12, 0.5, 3)
+    let made
+    if (robotShot) {
+      let defenderGap = Infinity
+      for (const [index, opponent] of players.entries()) {
+        if (teamOf(index) === team) continue
+        const defender = opponent.actor.root.position
+        defenderGap = Math.min(defenderGap, Math.hypot(defender.x - position.x, defender.z - position.z))
+      }
+      made = distance <= 10 && Math.random() < botShotChance(slot, distance, defenderGap)
+    } else {
+      made = distance <= 10 && Math.abs(timing - 0.56) <= shotWindow(slot, distance)
+    }
+    if (!made) destination.x = (slot % 2 ? 1 : -1) * clamp(0.5 + distance * 0.12, 0.5, 3)
     state.flight = { kind: "shot", origin, target: destination, duration: clamp(0.75 + distance * 0.07, 0.8, 1.6),
       time: 0, slot, points: distance > court.arc ? 3 : 2 }
     players[slot].jump = 0.48
@@ -480,7 +491,7 @@ export function createFullcourt(actors, ballObject) {
           launchDunk(slot)
           player.velocity.set(0, 0, 0)
         } else if (decision === "shoot" || (player.charge > 0 && (control?.up || player.charge >= 0.95))) {
-          launchShot(slot, decision === "shoot" ? 0.56 + (Math.random() - 0.5) * 0.47 : player.charge)
+          launchShot(slot, player.charge, decision === "shoot")
         } else if (decision === "pass" || control?.taps.has("pass")) {
           launchPass(slot, control?.passDirection)
           if (state.owner !== slot) player.charge = 0
