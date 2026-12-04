@@ -150,6 +150,41 @@ function jerseyNumber(parent) {
   }
 }
 
+const faceGeometry = new THREE.SphereGeometry(1, 14, 10)
+const eyeWhite = matte("#fff6e9")
+const iris = matte("#3c231b")
+const pupil = matte("#171314")
+const faceShade = matte("#58342c")
+const lip = matte("#7a453a")
+const bandFabric = matte("#fffdfa")
+
+function faceOval(head, material, x, y, z, width, height, depth) {
+  const feature = mesh(head, faceGeometry, material, x, y, z)
+  feature.scale.set(width, height, depth)
+  return feature
+}
+
+function addPlayerFace(head, skin, hair) {
+  for (const side of [-1, 1]) {
+    faceOval(head, skin, side * 0.113, 1.612, 0.012, 0.022, 0.043, 0.029)
+    const eye = faceOval(head, eyeWhite, side * 0.043, 1.626, 0.118, 0.028, 0.016, 0.015)
+    eye.rotation.y = side * 0.18
+    faceOval(head, iris, side * 0.041, 1.625, 0.131, 0.011, 0.013, 0.006)
+    faceOval(head, pupil, side * 0.041, 1.625, 0.136, 0.006, 0.009, 0.003)
+    faceOval(head, eyeWhite, side * 0.041 - 0.003, 1.630, 0.138, 0.003, 0.003, 0.0016)
+    const brow = faceOval(head, hair, side * 0.047, 1.649, 0.120, 0.027, 0.008, 0.010)
+    brow.rotation.z = side * 0.10
+  }
+  faceOval(head, skin, 0, 1.612, 0.128, 0.018, 0.026, 0.018)
+  faceOval(head, skin, 0, 1.594, 0.141, 0.023, 0.015, 0.020)
+  for (const side of [-1, 1]) {
+    faceOval(head, faceShade, side * 0.013, 1.586, 0.150, 0.005, 0.003, 0.004)
+  }
+  faceOval(head, lip, 0, 1.560, 0.127, 0.033, 0.013, 0.011)
+  const mouth = faceOval(head, faceShade, 0, 1.562, 0.136, 0.028, 0.0045, 0.005)
+  mouth.name = "player-mouth"
+}
+
 export function makePlayer(scene, robot, { opponent = false, decorate = true, teamJersey = false } = {}) {
   const root = new THREE.Group()
   const rig = joint(root, 0, 0)
@@ -174,17 +209,18 @@ export function makePlayer(scene, robot, { opponent = false, decorate = true, te
   const head = joint(torso, 0, 0)
   oval(head, skin, 0, 1.625, 0, 0.122, 0.165, 0.126)
   oval(head, skin, 0, 1.546, 0.048, 0.095, 0.076, 0.087)
+  const headband = profile(head, bandFabric, 0, 1.671, 0, [
+    [0.117, -0.016], [0.124, -0.016], [0.128, -0.012],
+    [0.126, 0.012], [0.122, 0.016], [0.114, 0.016],
+  ], 1.05)
+  headband.name = "player-headband"
   if (robot) {
     oval(head, hair, 0, 1.656, 0.075, 0.124, 0.052, 0.074)
     for (const side of [-1, 1]) oval(head, tag, side * 0.047, 1.658, 0.137, 0.027, 0.013, 0.009)
   } else {
     const cap = mesh(head, new THREE.SphereGeometry(1, 24, 14, 0, Math.PI * 2, 0, 1.57), hair, 0, 1.665, -0.013)
     cap.scale.set(0.126, 0.127, 0.132)
-    oval(head, skin, 0, 1.602, 0.122, 0.029, 0.039, 0.029)
-    for (const side of [-1, 1]) {
-      oval(head, skin, side * 0.113, 1.612, 0, 0.022, 0.043, 0.029)
-      oval(head, hair, side * 0.051, 1.643, 0.115, 0.025, 0.009, 0.012)
-    }
+    addPlayerFace(head, skin, hair)
   }
 
   const arms = [], elbows = [], legs = [], knees = [], feet = [], hands = []
