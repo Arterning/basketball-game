@@ -101,7 +101,7 @@ export function createFullcourtScene(engine) {
       }
     }
     const score = snapshot.state.scores?.reduce((total, points) => total + points, 0) ?? 0
-    if (!first && score > previousScore) crowd.cheer()
+    if (!first && score > previousScore) crowd.scoreReaction()
     previousScore = score
     const impact = snapshot.state.dunkImpact
     if (first) shownDunk = impact?.count ?? 0

@@ -110,13 +110,15 @@ export function createCrowd(engine) {
   })
 
   return {
-    cheer() {
+    scoreReaction() {
       celebration = clock
-      audio.noise({ type: "bandpass", frequency: 490, sweep: 390, Q: 0.47, gain: 0.68, duration: 1.55 })
-      audio.noise({ type: "bandpass", frequency: 1280, sweep: -430, Q: 0.75, gain: 0.34, duration: 1.16, delay: 0.08 })
+      audio.noise({ type: "bandpass", frequency: 2350, sweep: -1100, Q: 0.48, gain: 0.82, duration: 0.18 })
+      audio.noise({ type: "bandpass", frequency: 950, sweep: -460, Q: 0.75, gain: 0.26, duration: 0.21, delay: 0.035 })
+      audio.noise({ type: "bandpass", frequency: 490, sweep: 390, Q: 0.47, gain: 0.68, duration: 1.55, delay: 0.16 })
+      audio.noise({ type: "bandpass", frequency: 1280, sweep: -430, Q: 0.75, gain: 0.34, duration: 1.16, delay: 0.24 })
       for (let i = 0; i < 24; i++) {
         audio.noise({ type: "bandpass", frequency: 1300 + Math.random() * 1450, Q: 0.55,
-          duration: 0.055 + Math.random() * 0.052, delay: 0.08 + i * 0.054 + Math.random() * 0.075,
+          duration: 0.055 + Math.random() * 0.052, delay: 0.24 + i * 0.054 + Math.random() * 0.075,
           gain: (0.22 + Math.random() * 0.12) * (1 - i / 33) })
       }
     },
