@@ -1,3 +1,4 @@
+import { applyDunkGrip, chooseDunkStyle, dunkLabel, dunkReleaseHeight } from "./basketball-dunk-pose.js"
 import { applyShotPose, shotBallPosition } from "./basketball-shot-pose.js"
 import { Vector3, Line3, MathUtils } from "three"
 import { court } from "./court.js"
@@ -16,6 +17,7 @@ const quickStopLimit = 0.68
 const shotFollowTime = 0.34
 const fakeDuration = 0.30
 const dunkDuration = 0.56
+const dunkRelease = 0.43
 const dunkIdeal = 0.35
 const dunkTimingLimit = 0.58
 const ballRadius = 0.12
@@ -231,25 +233,18 @@ export function createFullcourt(actors, ballObject) {
     landing.y = 0
     landing.z += team === 0 ? 0.30 : -0.30
     state.flight = { kind: "dunk", origin: ball.clone(), target: rim, landing, slot,
+      grip: new Vector3(), style: chooseDunkStyle(),
       start: player.actor.root.position.clone(), duration: dunkDuration, time: 0, points: 2,
       made: Math.abs(timing - dunkIdeal) <= dunkWindow(slot) }
     player.charge = player.sprint = player.botDunkTiming = 0
     state.owner = -1
-    callout = "双手扣篮"
+    callout = dunkLabel(state.flight.style)
   }
 
   function landDunker(slot) {
     const player = players[slot]
     player.landingHeight = player.actor.root.position.y
     player.landingTime = dunkLandingTime
-  }
-
-  function dunkBallAt(flight, time, position) {
-    const lift = MathUtils.smoothstep(time, 0, 0.43)
-    position.lerpVectors(flight.origin, flight.target, lift)
-    position.y += 0.23 * MathUtils.smoothstep(time, 0.15, 0.40) *
-      (1 - MathUtils.smoothstep(time, 0.43, dunkDuration))
-    return position
   }
 
   function loose(text, toward) {
@@ -356,7 +351,8 @@ export function createFullcourt(actors, ballObject) {
       if (flight.kind === "rebound") { updateRebound(flight, dt); return }
       flight.time += dt
       if (flight.kind === "dunk") {
-        dunkBallAt(flight, flight.time, ball)
+        const drop = MathUtils.smoothstep(flight.time, dunkRelease, flight.duration)
+        ball.lerpVectors(flight.grip, flight.target, drop)
         return
       }
       const t = Math.min(1, flight.time / flight.duration)
@@ -483,7 +479,7 @@ export function createFullcourt(actors, ballObject) {
         startRebound(flight)
       } else {
         scores[team] += flight.points
-        callout = flight.kind === "dunk" ? "双手暴扣 · " + teamNames[team] + " +2" : teamNames[team] + " +" + flight.points
+        callout = flight.kind === "dunk" ? dunkLabel(flight.style) + " · " + teamNames[team] + " +2" : teamNames[team] + " +" + flight.points
         if (flight.kind === "dunk") {
           landDunker(flight.slot)
           dunkImpact = { count: ++dunkCount, team }
@@ -584,16 +580,17 @@ export function createFullcourt(actors, ballObject) {
     const fakeLift = holding && player.fake > 0 ? Math.sin(Math.PI * (1 - player.fake / fakeDuration)) : 0
     actor.root.position.y = player.jump ? 0.72 * roleFor(slot).jump * Math.sin(Math.PI * player.jump / 0.60) : 0
     if (player.landingTime) actor.root.position.y = player.landingHeight * (player.landingTime / dunkLandingTime) ** 1.4
+    actor.rig.position.y = -0.05
     if (dunk) {
       const time = dunk.time + dt
-      actor.root.position.y = 1.36 * Math.sin(Math.PI * MathUtils.smoothstep(time, 0, 0.95)) +
-        dunk.start.y * (1 - MathUtils.smoothstep(time, 0, 0.25))
+      const rise = Math.sin(Math.PI / 2 * MathUtils.smoothstep(time, 0, dunkRelease))
+      actor.root.position.y = MathUtils.lerp(dunk.start.y, dunkReleaseHeight(actor, dunk.target), rise) *
+        (1 - 0.18 * MathUtils.smoothstep(time, dunkRelease, dunkDuration))
     } else if (holding && player.quickStop) {
       actor.root.position.y = quickStopLift(player.charge, slot)
     } else if (holding && player.charge > shotHoldThreshold && canDunk(slot)) {
       actor.root.position.y = 0.32 * MathUtils.smoothstep(player.charge, shotHoldThreshold, dunkIdeal)
     }
-    actor.rig.position.y = -0.05
     actor.rig.rotation.set(0, 0, 0)
     const focus = dunk ? dunk.target : state.flight?.kind === "rebound" ? ball : restart?.inbounder === slot && restart.stage === "hold" ? restart.outlet : defending ? ball : velocity.lengthSq() > 0.4 && !player.charge ? target.copy(actor.root.position).add(velocity)
       : target.set(0, 0, basketZ(teamOf(slot)))
@@ -614,6 +611,7 @@ export function createFullcourt(actors, ballObject) {
     const bump = Math.sin(Math.PI * MathUtils.clamp((contactCooldown - player.contactCooldown) / 0.20, 0, 1))
     actor.waist.rotation.y = actor.waist.rotation.z = 0
     actor.waist.rotation.x = (defending ? 0.34 : 0.22 + dip * 0.36) + 0.31 * bump + 0.24 * braking
+    if (dunk) actor.waist.rotation.x = 0
     actor.rig.position.y -= dip * 0.09
     for (const [index, arm] of actor.arms.entries()) {
       const side = index ? 1 : -1
@@ -631,14 +629,15 @@ export function createFullcourt(actors, ballObject) {
       const contesting = defending && jump && (state.flight?.kind === "shot" || state.flight?.kind === "dunk") &&
         Math.hypot(ball.x - actor.root.position.x, ball.z - actor.root.position.z) < 1.25
       const rebounding = jump && state.flight?.kind === "rebound"
-      if (reaching || contesting || dunk || rebounding) {
-        if (dunk) {
-          dunkBallAt(dunk, dunk.time + dt, hand)
-          hand.x += side * 0.10
-        } else hand.copy(ball)
-        actor.torso.worldToLocal(hand).sub(arm.position).normalize()
+      if (dunk) {
+        const follow = MathUtils.smoothstep(dunk.time + dt, dunkRelease, dunkDuration)
+        arm.rotation.set(-2.25 + 0.98 * follow, 0, side * 0.23)
+        actor.elbows[index].rotation.x = -0.24 - 0.26 * follow
+        if (dunk.style === "tomahawk" && index === 0) arm.rotation.set(-0.62, 0, -1.0 + 0.5 * follow)
+      } else if (reaching || contesting || rebounding) {
+        actor.torso.worldToLocal(hand.copy(ball)).sub(arm.position).normalize()
         arm.quaternion.setFromUnitVectors(downArm, hand)
-        actor.elbows[index].rotation.x = contesting || dunk || rebounding ? -0.04 : -0.10
+        actor.elbows[index].rotation.x = contesting || rebounding ? -0.04 : -0.10
       }
       actor.legs[index].rotation.set(dunk ? -0.64 : -0.22, 0, side * (defending ? 0.22 : 0.10))
       actor.knees[index].rotation.set(dunk ? 1.02 : 0.50 + braking * 0.60, 0, 0)
@@ -674,6 +673,12 @@ export function createFullcourt(actors, ballObject) {
       const localZ = x * Math.sin(yaw) + z * Math.cos(yaw)
       fallAxis.set(localZ, 0, -localX)
       if (fallAxis.lengthSq()) actor.rig.quaternion.setFromAxisAngle(fallAxis.normalize(), tilt)
+    }
+    if (dunk) {
+      const holdingBall = dunk.time < dunkRelease
+      const follow = holdingBall ? 0 : MathUtils.smoothstep(dunk.time + dt, dunkRelease, dunkDuration)
+      applyDunkGrip(actor, dunk.style, dunk.origin, dunk.target, Math.min(1, (dunk.time + dt) / dunkRelease),
+        holdingBall ? dunk.grip : null, follow)
     }
     if (speed > 0.23 && !dunk && !player.jump && !player.landingTime && !(player.stagger && player.fallen)) {
       const speedBlend = MathUtils.smoothstep(speed, runSpeed, sprintSpeed)
@@ -827,7 +832,7 @@ export function createFullcourt(actors, ballObject) {
       const position = player.actor.root.position
       const dunk = state.flight?.kind === "dunk" && state.flight.slot === slot ? state.flight : null
       if (dunk) {
-        const lift = MathUtils.smoothstep(dunk.time + dt, 0.08, 0.49)
+        const lift = MathUtils.smoothstep(dunk.time + dt, 0.08, dunkRelease)
         position.x = MathUtils.lerp(dunk.start.x, dunk.landing.x, lift)
         position.z = MathUtils.lerp(dunk.start.z, dunk.landing.z, lift)
       } else position.addScaledVector(player.velocity, dt)

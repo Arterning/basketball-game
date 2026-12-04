@@ -1,3 +1,4 @@
+import { applyDunkGrip, chooseDunkStyle, dunkLabel, dunkReleaseHeight } from "./basketball-dunk-pose.js"
 import { applyShotPose, shotBallPosition } from "./basketball-shot-pose.js"
 import { dribbleMoves } from "./basketball-dribble.js"
 import * as THREE from "three"
@@ -412,8 +413,9 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
     const origin = player.root.position.clone()
     const direction = origin.clone().sub(rim).setY(0)
     if (direction.lengthSq() < 0.01) direction.set(0, 0, 1)
-    const landing = rim.clone().setY(0).addScaledVector(direction.normalize(), 0.53)
-    dunk = { origin, landing, time: 0, ballOrigin: ball.position.clone(), made: false, block: null }
+    const landing = rim.clone().setY(0).addScaledVector(direction.normalize(), 0.30)
+    dunk = { origin, landing, time: 0, ballOrigin: ball.position.clone(), grip: new THREE.Vector3(),
+      style: chooseDunkStyle(), made: false, block: null }
     phase = "dunk"
     charge = fake = 0
     quickStop = false
@@ -421,7 +423,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
     if (humanInputs) humanAttempts[attackSeat]++
     else attempts++
     dash = 0
-    callout = "双手起跳"
+    callout = dunkLabel(dunk.style)
   }
 
   function registerBasket(message) {
@@ -464,6 +466,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
       for (const [index, palm] of dunkStartPalms.entries()) getPalm(index, palm)
     }
 
+    const wasHolding = dunk.time < dunkRelease
     dunk.time += dt
     const approach = THREE.MathUtils.smoothstep(dunk.time, dunkGather, dunkRelease)
     player.root.position.copy(dunk.origin).lerp(dunk.landing, approach)
@@ -480,19 +483,15 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
       const fall = dunk.time - dunk.block.time
       ball.position.copy(dunk.block.origin).addScaledVector(dunk.block.velocity, fall)
       ball.position.y = Math.max(0.12, ball.position.y - 0.5 * gravity * fall ** 2)
-    } else if (dunk.time < dunkRelease) {
-      player.hands[0].getWorldPosition(ball.position)
-      player.hands[1].getWorldPosition(dribbleHand)
-      ball.position.lerp(dribbleHand, 0.5)
-      ball.position.y += 0.09
-      ball.position.lerp(dunk.ballOrigin, 1 - THREE.MathUtils.smoothstep(dunk.time, 0, 0.12))
-      look.copy(rim)
-      look.y += 0.18
-      ball.position.lerp(look, THREE.MathUtils.smoothstep(dunk.time, dunkRelease - 0.17, dunkRelease))
     } else {
-      const fall = dunk.time - dunkRelease
-      ball.position.copy(rim)
-      ball.position.y = Math.max(0.12, rim.y + 0.18 - 4.9 * fall - 0.5 * gravity * fall ** 2)
+      const fall = Math.max(0, dunk.time - dunkRelease)
+      if (wasHolding || fall < 0.16) {
+        const follow = wasHolding ? 0 : THREE.MathUtils.smoothstep(fall, 0, 0.16)
+        applyDunkGrip(player, dunk.style, dunk.ballOrigin, rim, Math.min(1, dunk.time / dunkRelease),
+          wasHolding ? dunk.grip : null, follow)
+      }
+      ball.position.copy(dunk.grip).lerp(rim, THREE.MathUtils.smoothstep(fall, 0, 0.04))
+      ball.position.y = Math.max(0.12, dunk.grip.y - 4.9 * fall - 0.5 * gravity * fall ** 2)
     }
 
     if (!dunk.made && !dunk.block) {
@@ -510,14 +509,15 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
       checkDunkBlock()
       if (!dunk.block && dunk.time >= dunkRelease && ball.position.y <= rim.y) {
         dunk.made = true
-        registerBasket("双手暴扣！")
+        registerBasket(dunkLabel(dunk.style) + "！")
         onDunkImpact()
       }
     }
     if (dunk.time >= dunkDuration && (!dunk.block || ball.position.y <= 0.12)) {
       const made = dunk.made
+      const label = dunkLabel(dunk.style)
       dunk = null
-      finishRound(made ? "双手暴扣！" : "扣篮被封盖", made)
+      finishRound(made ? label + "！" : "扣篮被封盖", made)
     }
   }
 
@@ -829,7 +829,10 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
     if (quickStop && charge) {
       player.root.position.y = 0.70 * Math.sin(Math.PI * clamp((charge - 0.105) / 0.62, 0, 1))
     }
-    if (dunk) player.root.position.y = 1.28 * dunkLift
+    if (dunk) {
+      player.rig.position.y = 0
+      player.root.position.y = dunkReleaseHeight(player, rim) * dunkLift
+    }
     const postBounce = post ? Math.abs(Math.cos((elapsed - bounceStarted) * postBounceRate)) : 0
     const postEffort = post ? Math.sin(Math.PI * post.time / postStepDuration) : 0
     const playerAngle = player.root.rotation.y
@@ -847,12 +850,13 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
     const defenderCrouch = 1 - THREE.MathUtils.smoothstep(robot.root.position.y, 0, 0.24)
     robot.waist.rotation.x = defenderCrouch * (defend === "steal" ? 0.48 : 0.39)
     robot.waist.rotation.z = defenderCrouch * clamp(-lateralShuffle * 0.043, -0.22, 0.22)
-    const playerRunning = running && !shooting && !fake && !post && !dribble && !crossover && !playerDefense
+    const playerRunning = running && !dunk && !shooting && !fake && !post && !dribble && !crossover && !playerDefense
     const robotRunning = phase === "play" && robotVelocity.lengthSq() > 0.12 &&
       defend === "guard" && !post && !robotGather
     const playerAttacks = possession === "player"
     const runLean = playerRunning && playerAttacks ? THREE.MathUtils.smoothstep(playerVelocity.length(), runSpeed * 0.85, sprintSpeed) * 0.22 : 0
     player.waist.rotation.x += runLean
+    if (dunk) player.waist.rotation.set(0, 0, 0)
     if (robotRunning && !playerAttacks) robot.waist.rotation.x += 0.10
     const lowReach = defend === "steal" && !post && isProtectingBall() ? 1 : 0
     const shuffling = postEffort > 0 || robotVelocity.lengthSq() > 0.12
