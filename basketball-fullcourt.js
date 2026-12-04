@@ -29,6 +29,8 @@ const fallGroundTime = 0.53
 const standTime = 0.44
 const fallDuration = fallAirTime + fallGroundTime + standTime
 const shoveDuration = 0.24
+const sprintImpactWindow = 0.16
+const maxImpactRunup = 3.6
 export const fullActions = ["pass", "steal", "jump", "sprint", "spin", "contact"]
 export const fullHeldSkills = ["steal", "spin"]
 const pointLine = new Line3()
@@ -41,8 +43,8 @@ const ballPath = new Line3()
 export function createFullcourt(actors, ballObject) {
   const players = actors.map((actor) => ({
     actor, velocity: new Vector3(), start: new Vector3(), stride: 0,
-    swipe: 0, swipeHand: 1, jump: 0, cooldown: 0, sprint: 0, heldFor: 0, charge: 0, quickStop: false, shotFollow: 0, botGather: false, botDunkTiming: 0, fake: 0, gathered: false, landingTime: 0, landingHeight: 0, ballHand: 1, dribble: null, sprintCooldown: 0, dashDirection: new Vector3(),
-    contactCooldown: 0, bracing: false, braceTime: 0, stagger: 0, fallen: false, knockback: new Vector3(),
+    swipe: 0, swipeHand: 1, jump: 0, cooldown: 0, sprint: 0, heldFor: 0, charge: 0, quickStop: false, shotFollow: 0, botGather: false, botDunkTiming: 0, fake: 0, gathered: false, landingTime: 0, landingHeight: 0, ballHand: 1, dribble: null, sprintCooldown: 0, sprintTravel: 0, sprintImpactTime: 0, dashDirection: new Vector3(),
+    contactCooldown: 0, bracing: false, braceTime: 0, stagger: 0, fallen: false, fallSpeed: 0, knockback: new Vector3(),
   }))
   actors.forEach((actor, slot) => { actor.root.scale.y = heightScaleFor(slot) })
   const ball = ballObject.position
@@ -92,7 +94,7 @@ export function createFullcourt(actors, ballObject) {
       player.botGather = false
       player.contactCooldown = player.stagger = 0
       player.fallen = player.bracing = false
-      player.braceTime = 0
+      player.braceTime = player.sprintTravel = player.sprintImpactTime = 0
     }
     const slot = team * positions.length
     acquire(slot)
@@ -433,7 +435,7 @@ export function createFullcourt(actors, ballObject) {
       player.sprint = player.swipe = player.charge = player.botDunkTiming = 0
       player.quickStop = player.botGather = false
       player.dribble = null
-      player.stagger = 0
+      player.stagger = player.sprintTravel = player.sprintImpactTime = 0
     }
   }
 
@@ -525,6 +527,10 @@ export function createFullcourt(actors, ballObject) {
     defender.bracing = resisted
     defender.stagger = fallen ? fallDuration : shoveDuration
     defender.fallen = fallen
+    const runup = attacker.sprintImpactTime > 0 ? attacker.sprintTravel : 0
+    defender.fallSpeed = 10.2 + 1.45 * runup
+    attacker.sprintTravel = attacker.sprintImpactTime = 0
+    defender.sprintTravel = defender.sprintImpactTime = 0
     defender.knockback.subVectors(defender.actor.root.position, attacker.actor.root.position).setY(0).normalize()
     defender.quickStop = defender.botGather = false
     defender.shotFollow = 0
@@ -715,6 +721,7 @@ export function createFullcourt(actors, ballObject) {
       const position = player.actor.root.position
       player.start.copy(position)
       player.sprint = Math.max(0, player.sprint - dt)
+      player.sprintImpactTime = Math.max(0, player.sprintImpactTime - dt)
       player.sprintCooldown = Math.max(0, player.sprintCooldown - dt)
       player.swipe = Math.max(0, player.swipe - dt)
       player.jump = Math.max(0, player.jump - dt)
@@ -728,7 +735,7 @@ export function createFullcourt(actors, ballObject) {
       if (player.stagger) {
         const age = fallDuration - player.stagger
         const slide = player.fallen
-          ? 8.6 * (1 - MathUtils.smoothstep(age, 0, fallAirTime + 0.12))
+          ? player.fallSpeed * (1 - MathUtils.smoothstep(age, 0, fallAirTime + 0.12))
           : 9 * player.stagger / shoveDuration
         player.velocity.copy(player.knockback).multiplyScalar(slide)
         continue
@@ -750,6 +757,7 @@ export function createFullcourt(actors, ballObject) {
         if (player.dashDirection.lengthSq() < 0.01) player.dashDirection.set(-position.x, 0, basketZ(teamOf(slot)) - position.z)
         if (!player.dashDirection.lengthSq()) player.dashDirection.z = teamOf(slot) ? 1 : -1
         player.dashDirection.normalize()
+        player.sprintTravel = player.sprintImpactTime = 0
         player.sprint = 0.29
         player.sprintCooldown = 0.85
       }
@@ -836,7 +844,13 @@ export function createFullcourt(actors, ballObject) {
       const baselineLimit = restart?.inbounder === slot || Math.abs(player.start.z) > endLine
         ? fullLength / 2 + 0.22 : endLine
       position.z = clamp(position.z, -baselineLimit, baselineLimit)
-      player.velocity.subVectors(position, player.start).setY(0).divideScalar(dt)
+      player.velocity.subVectors(position, player.start).setY(0)
+      if (player.sprint && !restart) {
+        const travel = clamp(player.velocity.dot(player.dashDirection), 0, sprintSpeed * fullcourtPace * roleFor(slot).speed * dt)
+        player.sprintTravel = Math.min(maxImpactRunup, player.sprintTravel + travel)
+        player.sprintImpactTime = sprintImpactWindow
+      }
+      player.velocity.divideScalar(dt)
       pose(player, slot, dt)
     }
     updateBall(dt)
