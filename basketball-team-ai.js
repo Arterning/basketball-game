@@ -33,6 +33,25 @@ export const roles = [
 export const roleFor = (slot) => roles[slot % positions.length]
 export const heightScaleFor = (slot) => roleFor(slot).height / 175
 
+const threePointAttemptRates = [2.4, 3.4, 2.7, 1.0, 0.45]
+const threePointPlayChances = [0.35, 0.48, 0.37, 0.16, 0.08]
+
+export function inBotThreePointRange(distance) {
+  return distance > court.arc + 0.12 && distance <= court.arc + 1.3
+}
+
+export function nearestDefenderGap(players, slot) {
+  const position = players[slot].actor.root.position
+  const team = teamOf(slot)
+  let gap = Infinity
+  for (const [index, opponent] of players.entries()) {
+    if (teamOf(index) === team || (opponent.fallen && opponent.stagger)) continue
+    const defender = opponent.actor.root.position
+    gap = Math.min(gap, Math.hypot(defender.x - position.x, defender.z - position.z))
+  }
+  return gap
+}
+
 export function botShotChance(slot, distance, defenderGap) {
   const [close, mid, arc] = roleFor(slot).botAccuracy
   const range = Math.max(0, distance - court.dunkRange)
@@ -77,6 +96,23 @@ export function teamAI(state, player, slot, aim, dt, elapsed) {
       if (player.heldFor > 0.34) return "pass"
       return
     }
+    player.botPlansThree ??= Math.random() < threePointPlayChances[role]
+    const approachingThree = player.botPlansThree && player.heldFor < 3.4 && distance > court.arc - 0.7
+    if (player.heldFor > 0.33 && inBotThreePointRange(distance)) {
+      const gap = nearestDefenderGap(players, slot)
+      const openness = Math.max(0, Math.min(1, (gap - 0.55) / 1.5))
+      const rate = threePointAttemptRates[role] * openness
+      if ((approachingThree && gap > 0.72) || (rate > 0 && Math.random() < 1 - Math.exp(-rate * dt))) {
+        aim.copy(position)
+        return "shoot"
+      }
+    }
+    if (approachingThree) {
+      const side = Math.sign(lanes[role] * direction || position.x || direction)
+      const x = side * 3.2
+      aim.set(x, 0, hoop - direction * Math.sqrt((court.arc + 0.55) ** 2 - x ** 2))
+      return
+    }
     const obstacle = players.find((other, index) => {
       const defender = other.actor.root.position
       return teamOf(index) !== team && Math.abs(defender.x - position.x) < 0.9 &&
@@ -93,6 +129,13 @@ export function teamAI(state, player, slot, aim, dt, elapsed) {
     }
     if (player.heldFor > 0.7 && distance < (role < 3 ? 5.3 : pressure ? 3 : 1.45) && (!pressure || player.heldFor > 2.1)) return "shoot"
     const hasHumanTeammate = players.some((other, index) => teamOf(index) === team && other.human)
+    const openWing = player.heldFor > 0.9 && distance < 9 && players.some((other, index) => {
+      if (index === slot || teamOf(index) !== team) return false
+      const spot = other.actor.root.position
+      const range = Math.hypot(spot.x, spot.z - hoop)
+      return inBotThreePointRange(range) && nearestDefenderGap(players, index) > 1.65
+    })
+    if (openWing && Math.random() < 1 - Math.exp(-1.45 * dt)) return "pass"
     if (player.heldFor > 1.5 && (hasHumanTeammate || (pressure && player.heldFor > 2.4) ||
         (distance < 8 && player.heldFor > 4))) return "pass"
     return
@@ -154,6 +197,11 @@ export function teamAI(state, player, slot, aim, dt, elapsed) {
     const spot = formationSpot(team, role, true)
     const motion = progress > 1 ? Math.sin(elapsed * 1.5 + role * 1.9) : 0
     const x = spot.x + motion * (role === 0 ? 1.55 : 0.85)
+    if (progress > 1 && (role === 1 || role === 2)) {
+      const radius = court.arc + 0.45 + 0.18 * motion
+      aim.set(x, 0, hoop - direction * Math.sqrt(radius ** 2 - x ** 2))
+      return
+    }
     const depth = attackDepth[role] + motion * (role < 3 ? 0.85 : 1.25)
     aim.set(x, 0, direction * depth)
     return

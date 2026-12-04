@@ -3,7 +3,7 @@ import { applyShotPose, shotBallPosition } from "./basketball-shot-pose.js"
 import { Vector3, Line3, MathUtils } from "three"
 import { court } from "./court.js"
 import { applyCourtSteps, runSpeed, sprintSpeed, strideRadiansPerMeter } from "./basketball-gait.js"
-import { positions, teams, roleFor, heightScaleFor, fullLength, basketZ, teamOf, teamAI, formationSpot, inFullcourtDunkZone, botShotChance, dunkPressure } from "./basketball-team-ai.js"
+import { positions, teams, roleFor, heightScaleFor, fullLength, basketZ, teamOf, teamAI, formationSpot, inFullcourtDunkZone, botShotChance, dunkPressure, nearestDefenderGap, inBotThreePointRange } from "./basketball-team-ai.js"
 
 import { dribbleMoves } from "./basketball-dribble.js"
 
@@ -71,6 +71,7 @@ export function createFullcourt(actors, ballObject) {
     players[slot].gathered = players[slot].quickStop = false
     players[slot].botDunkTiming = players[slot].shotFollow = 0
     players[slot].botGather = false
+    players[slot].botPlansThree = null
     players[slot].escape = players[slot].dribble = null
     players[slot].ballHand = 1
   }
@@ -129,7 +130,10 @@ export function createFullcourt(actors, ballObject) {
         open = Math.min(open, position.distanceTo(end))
       }
       const humanBonus = !players[slot].human && candidate.human ? 1.4 : 0
-      const score = alignment * 4 + lane * 1.15 + open * 0.55 - distance * 0.14 + humanBonus
+      const arcDistance = Math.hypot(end.x, end.z - basketZ(team))
+      const openThree = !players[slot].human && open > 1.65 && lane > 0.85 &&
+        inBotThreePointRange(arcDistance)
+      const score = alignment * 4 + lane * 1.15 + open * 0.55 - distance * 0.14 + humanBonus + (openThree ? 1.65 : 0)
       if (score > best) { best = score; selected = index }
     }
     return selected
@@ -176,6 +180,11 @@ export function createFullcourt(actors, ballObject) {
     return MathUtils.smoothstep(player.charge, 0, 0.27)
   }
 
+  function recoveringFromShot(player, slot) {
+    const flight = state.flight
+    return player.shotFollow > 0 || (player.jump > 0 && flight?.kind === "shot" && flight.slot === slot)
+  }
+
   function launchShot(slot, timing, robotShot) {
     const team = teamOf(slot)
     const player = players[slot]
@@ -189,12 +198,7 @@ export function createFullcourt(actors, ballObject) {
     const distance = position.distanceTo(new Vector3(0, 0, destination.z))
     let made
     if (robotShot) {
-      let defenderGap = Infinity
-      for (const [index, opponent] of players.entries()) {
-        if (teamOf(index) === team) continue
-        const defender = opponent.actor.root.position
-        defenderGap = Math.min(defenderGap, Math.hypot(defender.x - position.x, defender.z - position.z))
-      }
+      const defenderGap = nearestDefenderGap(players, slot)
       made = distance <= 10 && Math.random() < botShotChance(slot, distance, defenderGap)
     } else {
       const ideal = quickStop ? quickStopIdeal : 0.56
@@ -592,8 +596,10 @@ export function createFullcourt(actors, ballObject) {
       actor.root.position.y = 0.32 * MathUtils.smoothstep(player.charge, shotHoldThreshold, dunkIdeal)
     }
     actor.rig.rotation.set(0, 0, 0)
-    const focus = dunk ? dunk.target : state.flight?.kind === "rebound" ? ball : restart?.inbounder === slot && restart.stage === "hold" ? restart.outlet : defending ? ball : velocity.lengthSq() > 0.4 && !player.charge ? target.copy(actor.root.position).add(velocity)
-      : target.set(0, 0, basketZ(teamOf(slot)))
+    const hoop = basketZ(teamOf(slot))
+    const focus = dunk ? dunk.target : recoveringFromShot(player, slot) ? target.set(0, 0, hoop)
+      : state.flight?.kind === "rebound" ? ball : restart?.inbounder === slot && restart.stage === "hold" ? restart.outlet : defending ? ball : velocity.lengthSq() > 0.4 && !player.charge ? target.copy(actor.root.position).add(velocity)
+      : target.set(0, 0, hoop)
     const dx = focus.x - actor.root.position.x
     const dz = focus.z - actor.root.position.z
     if (Math.hypot(dx, dz) > 0.08) {
@@ -747,10 +753,14 @@ export function createFullcourt(actors, ballObject) {
       }
       if (state.flight?.kind === "dunk" && state.flight.slot === slot) continue
       const holding = state.owner === slot
+      if (!control && !holding && recoveringFromShot(player, slot)) {
+        player.velocity.set(0, 0, 0)
+        continue
+      }
       const decision = control ? null : holding && player.botGather ? "shoot" : holding && player.botDunkTiming ? "dunk" : holding && player.gathered
         ? (passTarget(slot) >= 0 ? "pass" : "shoot")
         : teamAI(state, player, slot, target, dt, elapsed)
-      if (!control && holding && (player.gathered || player.botDunkTiming || player.botGather)) target.copy(position)
+      if (!control && holding && (player.gathered || player.botDunkTiming || decision === "shoot")) target.copy(position)
       if (control) player.velocity.set(control.x, 0, control.z).clampLength(0, 1)
       else player.velocity.subVectors(target, position).setY(0).clampLength(0, 1)
       const speedFactor = roleFor(slot).speed * fullcourtPace
