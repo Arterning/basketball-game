@@ -12,6 +12,18 @@ const elements = Object.fromEntries([
 ].map((id) => [id, document.getElementById(id)]))
 const score = document.querySelector(".scoreboard")
 const green = elements.meter.querySelector(".green")
+const backgroundMusic = new Audio("./assets/music1.mp4")
+backgroundMusic.loop = true
+backgroundMusic.volume = 0.35
+backgroundMusic.preload = "auto"
+function startBackgroundMusic() {
+  backgroundMusic.play().then(() => {
+    document.removeEventListener("pointerdown", startBackgroundMusic)
+    document.removeEventListener("keydown", startBackgroundMusic)
+  }).catch(() => {})
+}
+document.addEventListener("pointerdown", startBackgroundMusic)
+document.addEventListener("keydown", startBackgroundMusic)
 const endpoint = new URL("/rooms", location.href)
 endpoint.protocol = location.protocol === "https:" ? "wss:" : "ws:"
 const engine = createEngine({

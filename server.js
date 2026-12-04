@@ -16,11 +16,11 @@ const vendor = resolve(root, "node_modules/three")
 const staticFiles = new Set(["index.html", "halfcourt.html", "style.css", "report.js", "basketball.js", "court.js",
   "net.js", "basketball-gait.js", "basketball-shot-pose.js", "basketball-dribble.js", "basketball-dunk-effects.js", "basketball-sprint-effects.js", "basketball-match.js", "basketball-online.js", "basketball-wire.js", "welcome.js",
   "fullcourt.html", "basketball-court-themes.js", "basketball-fullcourt-client.js", "basketball-fullcourt-scene.js", "basketball-crowd.js",
-  "basketball-fullcourt.js", "basketball-team-ai.js"])
+  "basketball-fullcourt.js", "basketball-team-ai.js", "assets/music1.mp4"])
 for (const { logo } of Object.values(courtThemes)) {
   if (logo) staticFiles.add(logo.slice(2))
 }
-const mime = { html: "text/html", css: "text/css", js: "text/javascript", svg: "image/svg+xml" }
+const mime = { html: "text/html", css: "text/css", js: "text/javascript", svg: "image/svg+xml", mp4: "video/mp4" }
 const rooms = new Map()
 const stepTime = 1 / 60
 const reconnectTime = 20_000
@@ -34,6 +34,10 @@ const server = createServer(async (request, response) => {
     }
     let path = new URL(request.url, "http://localhost").pathname.slice(1)
     if (!path) path = "index.html"
+    if (path === "favicon.ico") {
+      response.writeHead(204).end()
+      return
+    }
     let file
     if (staticFiles.has(path) || /^engine\/[a-z]+\.js$/.test(path)) {
       file = resolve(root, path)
