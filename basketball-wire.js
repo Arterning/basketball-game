@@ -4,7 +4,7 @@ export const heldDribbleActions = ["between", "spin"]
 
 export function poseNodes(actor) {
   return [actor.root, actor.rig, actor.waist, ...actor.arms,
-    ...actor.elbows, ...actor.legs, ...actor.knees, ...actor.feet]
+    ...actor.elbows, ...actor.legs, ...actor.knees, ...actor.feet, ...actor.hands]
 }
 
 export function packPose(actor, nodes) {
