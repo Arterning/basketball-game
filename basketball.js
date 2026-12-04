@@ -7,6 +7,8 @@ import { createParticles, shockwave } from "./engine/particles.js"
 import { createInput } from "./engine/input.js"
 import { buildCourt, court, makeBall, makePlayer } from "./court.js"
 
+const practice = new URLSearchParams(location.search).get("mode") === "practice"
+
 const ui = Object.fromEntries(
   ["arena", "score", "robot-score", "possession", "clock", "accuracy", "callout", "meter", "needle",
     "shot-type", "dunk-hint", "menu", "menu-title", "summary", "difficulty", "start", "dash", "dash-key", "shoot", "between", "spin", "post", "first-person", "third-person", "opponent-label", "bot-settings", "home-actions", "room-panel", "room-code", "room-status", "room-form", "room-input", "create-room", "leave-room", "copy-room", "invite-controls", "invite-url", "invite-local-note", "rematch", "home"]
@@ -83,7 +85,7 @@ function updateSprintEffect(actor, active, dt, snapped) {
 
 const matchInput = Object.create(input)
 matchInput.move = new THREE.Vector2()
-const match = createBasketballMatch({ player, robot, ball, input: matchInput, onDunkImpact: playDunkImpact })
+const match = createBasketballMatch({ player, robot, ball, input: matchInput, practice, onDunkImpact: playDunkImpact })
 const cameraMove = new THREE.Vector2()
 const immediateKeys = new Set(["Space", "KeyJ", "KeyK", "TouchBetween", "TouchSpin"])
 
@@ -262,15 +264,25 @@ ui["copy-room"].addEventListener("click", async () => {
   }
 })
 ui["leave-room"].addEventListener("click", () => { rooms.leave(); showHome() })
-ui.home.addEventListener("click", () => { rooms.leave(); showHome() })
+ui.home.addEventListener("click", () => {
+  if (practice) location.assign("./")
+  else { rooms.leave(); showHome() }
+})
 ui.rematch.addEventListener("click", () => rooms.rematch())
 
 function startBot() {
-  mode = "bot"
+  mode = practice ? "practice" : "bot"
   ui.menu.hidden = true
   ui.home.hidden = false
   ui.start.blur()
   ui["opponent-label"].textContent = "机器人"
+  if (practice) {
+    document.body.classList.add("practice")
+    document.title = "半场练习"
+    document.querySelector(".scoreboard h1").textContent = "半场练习"
+    ui.home.textContent = "返回模式选择"
+    robot.root.visible = robot.marker.visible = false
+  }
   frameInFlight = false
   sprintActor = null
   match.startMatch(ui.difficulty.value)
@@ -281,7 +293,7 @@ ui.start.addEventListener("click", startBot)
 function applyHud(state, defending, seat) {
   ui.score.textContent = state.scores[seat]
   ui["robot-score"].textContent = state.scores[1 - seat]
-  ui.possession.textContent = defending ? "防守" : "进攻"
+  ui.possession.textContent = practice ? "自由练习" : defending ? "防守" : "进攻"
   ui.clock.textContent = state.remaining.toFixed(1)
   ui.clock.classList.toggle("urgent", state.remaining < 4)
   const attempts = state.attempts[seat]
@@ -363,7 +375,8 @@ engine.onUpdate((dt, elapsed) => {
 })
 engine.start()
 const invitedRoom = new URLSearchParams(location.search).get("room")?.trim().toUpperCase()
-if (invitedRoom) {
+if (practice) startBot()
+else if (invitedRoom) {
   if (/^[0-9A-F]{6}$/.test(invitedRoom)) {
     ui["room-input"].value = invitedRoom
     enterRoom({ type: "join", code: invitedRoom })
