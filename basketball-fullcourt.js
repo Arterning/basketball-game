@@ -607,8 +607,12 @@ export function createFullcourt(actors, ballObject) {
       actor.hands[index].rotation.set(0, 0, 0)
       const jump = player.jump > 0 || player.landingTime > 0
       arm.rotation.set(jump ? -2.48 : holding ? (player.charge ? -1.55 : -0.60 - fakeLift * 1.45) : -0.27, 0,
-        side * (guard && !jump ? 0.94 : 0.2))
+        side * 0.2)
       actor.elbows[index].rotation.x = jump ? -0.18 : -0.38 - fakeLift * 0.24
+      if (guard && !jump) {
+        arm.rotation.set(0, 0, side * Math.PI / 2)
+        actor.elbows[index].rotation.x = 0
+      }
       if (dip) arm.rotation.x -= (index === dribble.to ? 0.48 : 0.32) * dip
       const reaching = index === player.swipeHand && player.swipe > 0.055 && player.swipe < 0.26
       const contesting = defending && jump && (state.flight?.kind === "shot" || state.flight?.kind === "dunk") &&
@@ -647,7 +651,7 @@ export function createFullcourt(actors, ballObject) {
       const speedBlend = MathUtils.smoothstep(speed, runSpeed, sprintSpeed)
       player.stride += speed * dt * strideRadiansPerMeter / (1.12 + speedBlend * 0.22)
       applyCourtSteps(actor, velocity, player.stride, defending, {
-        swingArms: !dribble && !player.charge && !player.fake && !player.swipe && !player.stagger,
+        swingArms: !guard && !dribble && !player.charge && !player.fake && !player.swipe && !player.stagger,
         dribbleHand: holding ? player.ballHand : -1,
       })
     }
