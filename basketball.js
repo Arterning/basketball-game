@@ -304,7 +304,7 @@ function applyHud(state, defending, seat) {
     green.style.left = 100 * (meter.ideal - meter.width) + "%"
     green.style.width = 200 * meter.width + "%"
     ui.needle.style.left = 100 * meter.progress + "%"
-    const shotType = meter.layup ? "上篮" : "跳投"
+    const shotType = meter.quickStop ? "急停跳投" : meter.layup ? "上篮" : "跳投"
     ui["shot-type"].textContent = meter.contested ? shotType + " · 受干扰" : shotType
   }
 }
