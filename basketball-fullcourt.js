@@ -813,6 +813,7 @@ export function createFullcourt(actors, ballObject) {
     start(names = teams) { teamNames = names; scores = [0, 0]; winner = dunkImpact = null; dunkCount = 0; callout = ""; elapsed = 0; inboundTo(0) },
     step, passTarget,
     state: () => ({ scores, winner, dunkImpact, owner: state.owner, attackingTeam: state.attackingTeam, remaining, callout, inbounding: Boolean(restart), looseBall: !restart && state.flight?.kind === "loose", rebounding: state.flight?.kind === "rebound",
+      sprinting: players.map((player) => !restart && winner === null && player.sprint > 0),
       gathered: state.owner >= 0 && players[state.owner].gathered,
       dunkReady: state.owner >= 0 && canDunk(state.owner),
       dunkMeter: state.owner >= 0 && canDunk(state.owner)

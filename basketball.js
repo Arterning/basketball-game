@@ -3,7 +3,7 @@ import { createBasketballMatch } from "./basketball-match.js"
 import { createOnlineRooms } from "./basketball-online.js"
 import { createEngine } from "./engine/engine.js"
 import { createDunkEffects } from "./basketball-dunk-effects.js"
-import { createParticles, shockwave } from "./engine/particles.js"
+import { createSprintEffects } from "./basketball-sprint-effects.js"
 import { createInput } from "./engine/input.js"
 import { buildCourt, court, makeBall, makePlayer } from "./court.js"
 
@@ -45,42 +45,9 @@ const look = new THREE.Vector3()
 let firstPerson = false
 let cameraChanged = true
 const dunkEffects = createDunkEffects(engine)
-const sprintSparks = createParticles(engine, { max: 100, gravity: -3 })
-const sprintPrevious = new THREE.Vector3()
-const sprintOrigin = new THREE.Vector3()
-const sprintTrailDirection = new THREE.Vector3()
-let sprintActor = null
-let wasSprinting = false
+const sprintEffects = createSprintEffects(engine)
 function playDunkImpact() {
   dunkEffects.impact(rim, firstPerson ? 0.04 : 0.13)
-}
-
-function updateSprintEffect(actor, active, dt, snapped) {
-  const position = actor.root.position
-  if (actor !== sprintActor || snapped) {
-    sprintActor = actor
-    sprintPrevious.copy(position)
-    wasSprinting = false
-  }
-  if (active) {
-    sprintTrailDirection.subVectors(sprintPrevious, position).setY(0)
-    if (sprintTrailDirection.lengthSq() < 0.00001) {
-      sprintTrailDirection.set(-Math.sin(actor.root.rotation.y), 0, -Math.cos(actor.root.rotation.y))
-    }
-    sprintTrailDirection.normalize()
-    sprintOrigin.copy(position).setY(0.11).addScaledVector(sprintTrailDirection, 0.18)
-    if (!wasSprinting) {
-      shockwave(engine, sprintOrigin.clone().setY(0.02), {
-        from: 0.22, to: 0.92, thickness: 0.11, color: "#89e6ff", duration: 0.23,
-      })
-      sprintSparks.burst(sprintOrigin, { count: 18, color: "#c5f4ff", direction: sprintTrailDirection,
-        speed: 4.8, spread: 1.15, size: 0.13, lifetime: 0.25 })
-    }
-    sprintSparks.stream(sprintOrigin, dt, { rate: 82, color: "#72d9ff", direction: sprintTrailDirection,
-      speed: 3.8, spread: 0.62, size: 0.11, lifetime: 0.22 })
-  }
-  sprintPrevious.copy(position)
-  wasSprinting = active
 }
 
 const matchInput = Object.create(input)
@@ -191,7 +158,7 @@ function showHome() {
   opponent.root.visible = opponent.marker.visible = false
   document.body.classList.remove("online", "defending")
   frameInFlight = false
-  sprintActor = null
+  sprintEffects.reset()
   applyHud(match.state(), false, 0)
 }
 
@@ -241,7 +208,7 @@ function enterRoom(intent) {
   robot.root.visible = robot.marker.visible = false
   opponent.root.visible = opponent.marker.visible = true
   frameInFlight = false
-  sprintActor = null
+  sprintEffects.reset()
   rooms.open(intent)
 }
 
@@ -284,7 +251,7 @@ function startBot() {
     robot.root.visible = robot.marker.visible = false
   }
   frameInFlight = false
-  sprintActor = null
+  sprintEffects.reset()
   match.startMatch(ui.difficulty.value)
 }
 
@@ -370,7 +337,7 @@ engine.onUpdate((dt, elapsed) => {
   applyHud(state, defending, seat)
   ball.rotation.x += dt * (flying ? 8 : 2)
   const opponentView = mode === "online" ? opponent : robot
-  updateSprintEffect(defending ? opponentView : player, state.sprinting, dt, snapped)
+  sprintEffects.update(defending ? opponentView : player, state.sprinting, dt, snapped)
   updateCamera(dt, defending, opponentView)
 })
 engine.start()

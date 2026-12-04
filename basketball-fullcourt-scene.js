@@ -3,12 +3,14 @@ import { buildCourt, court, makeBall, makePlayer } from "./court.js"
 import { positions, teams, teamOf, heightScaleFor, basketZ } from "./basketball-team-ai.js"
 import { poseNodes } from "./basketball-wire.js"
 import { buildThemedFloor, courtThemes, isCourtTheme } from "./basketball-court-themes.js"
+import { createSprintEffects } from "./basketball-sprint-effects.js"
 import { createCrowd } from "./basketball-crowd.js"
 import { createDunkEffects } from "./basketball-dunk-effects.js"
 
 export function createFullcourtScene(engine) {
   const dunkEffects = createDunkEffects(engine)
   const crowd = createCrowd(engine)
+  const sprintEffects = createSprintEffects(engine, 480)
   const rims = teams.map((_, team) => new THREE.Vector3(0, court.rimY, basketZ(team)))
   const nets = teams.map((_, index) => {
     const half = new THREE.Group()
@@ -111,6 +113,7 @@ export function createFullcourtScene(engine) {
       actor.rig.position.y = THREE.MathUtils.lerp(actor.rig.position.y, packed[3], blend)
       nodes[index].forEach((node, joint) => node.quaternion.slerp(orientation.fromArray(packed, 4 + 4 * joint), blend))
       actor.marker.position.set(actor.root.position.x, 0, actor.root.position.z)
+      sprintEffects.update(actor, snapshot.state.sprinting?.[index] ?? false, dt, first)
     })
     previous.copy(ball.position)
     ball.visible = true

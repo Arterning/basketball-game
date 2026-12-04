@@ -14,7 +14,7 @@ import { makeBall, makePlayer } from "./court.js"
 const root = fileURLToPath(new URL(".", import.meta.url))
 const vendor = resolve(root, "node_modules/three")
 const staticFiles = new Set(["index.html", "halfcourt.html", "style.css", "report.js", "basketball.js", "court.js",
-  "net.js", "basketball-gait.js", "basketball-shot-pose.js", "basketball-dribble.js", "basketball-dunk-effects.js", "basketball-match.js", "basketball-online.js", "basketball-wire.js", "welcome.js",
+  "net.js", "basketball-gait.js", "basketball-shot-pose.js", "basketball-dribble.js", "basketball-dunk-effects.js", "basketball-sprint-effects.js", "basketball-match.js", "basketball-online.js", "basketball-wire.js", "welcome.js",
   "fullcourt.html", "basketball-court-themes.js", "basketball-fullcourt-client.js", "basketball-fullcourt-scene.js", "basketball-crowd.js",
   "basketball-fullcourt.js", "basketball-team-ai.js"])
 for (const { logo } of Object.values(courtThemes)) {
