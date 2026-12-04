@@ -47,6 +47,7 @@ export function createFullcourt(actors, ballObject) {
   let elapsed = 0
   let remaining = 24
   let scores = [0, 0]
+  let teamNames = teams
   let winner = null
   let dunkImpact = null
   let dunkCount = 0
@@ -476,7 +477,7 @@ export function createFullcourt(actors, ballObject) {
         startRebound(flight)
       } else {
         scores[team] += flight.points
-        callout = flight.kind === "dunk" ? "双手暴扣 · " + teams[team] + " +2" : teams[team] + " +" + flight.points
+        callout = flight.kind === "dunk" ? "双手暴扣 · " + teamNames[team] + " +2" : teamNames[team] + " +" + flight.points
         if (flight.kind === "dunk") {
           landDunker(flight.slot)
           dunkImpact = { count: ++dunkCount, team }
@@ -809,7 +810,7 @@ export function createFullcourt(actors, ballObject) {
   }
 
   return {
-    start() { scores = [0, 0]; winner = dunkImpact = null; dunkCount = 0; callout = ""; elapsed = 0; inboundTo(0) },
+    start(names = teams) { teamNames = names; scores = [0, 0]; winner = dunkImpact = null; dunkCount = 0; callout = ""; elapsed = 0; inboundTo(0) },
     step, passTarget,
     state: () => ({ scores, winner, dunkImpact, owner: state.owner, attackingTeam: state.attackingTeam, remaining, callout, inbounding: Boolean(restart), looseBall: !restart && state.flight?.kind === "loose", rebounding: state.flight?.kind === "rebound",
       gathered: state.owner >= 0 && players[state.owner].gathered,

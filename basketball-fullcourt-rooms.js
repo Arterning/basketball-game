@@ -1,5 +1,5 @@
 import { openFullcourtRoomStorage } from "./basketball-room-storage.js"
-import { isCourtTheme } from "./basketball-court-themes.js"
+import { courtThemes, isCourtTheme } from "./basketball-court-themes.js"
 import { randomBytes } from "node:crypto"
 import { Group, Vector3 } from "three"
 import { createFullcourt, fullActions, fullHeldSkills } from "./basketball-fullcourt.js"
@@ -16,7 +16,7 @@ export function createFullcourtRooms(send, codeInUse) {
 
   function updateLobby(room) {
     for (const member of room.members.values()) {
-      send(member.socket, { type: "lobby", code: room.code, status: room.status, theme: room.theme,
+      send(member.socket, { type: "lobby", code: room.code, status: room.status, theme: room.theme, lineup: room.lineup,
         host: room.host === member, slot: member.slot,
         roster: Array.from({ length: capacity }, (_, slot) => {
           const occupant = [...room.members.values()].find((entry) => entry.slot === slot)
@@ -46,7 +46,9 @@ export function createFullcourtRooms(send, codeInUse) {
 
   function activate(saved) {
     const { code, token: ownerToken, theme } = saved
-    const room = { code, ownerToken, members: new Map(), host: null, status: "lobby", theme,
+    const lineup = Array.isArray(saved.lineup) && saved.lineup.length === 2 && saved.lineup.every(isCourtTheme)
+      ? saved.lineup : ["default", "default"]
+    const room = { code, ownerToken, members: new Map(), host: null, status: "lobby", theme, lineup,
       activity: Date.now(), tick: 0, matchId: 0 }
     rooms.set(code, room)
     return room
@@ -88,7 +90,7 @@ export function createFullcourtRooms(send, codeInUse) {
       member.lastInput = 0
       member.control = freshControls()
     }
-    room.match.start()
+    room.match.start(room.lineup.map((theme, index) => courtThemes[theme].shortName ?? teams[index]))
     room.matchId++
     room.status = "playing"
     updateLobby(room)
@@ -147,6 +149,14 @@ export function createFullcourtRooms(send, codeInUse) {
           room.activity = now
           updateLobby(room)
         }
+      } else if (message.type === "team-theme" && room.status === "lobby" && room.host === member) {
+        const { side, theme } = message
+        if ((side !== 0 && side !== 1) || !isCourtTheme(theme)) return true
+        const lineup = room.lineup.with(side, theme)
+        if (!save(socket, { ...savedRooms.get(room.code), lineup })) return true
+        room.lineup = lineup
+        room.activity = now
+        updateLobby(room)
       } else if (message.type === "court-theme" && room.status === "lobby" && room.host === member && isCourtTheme(message.theme)) {
         if (!save(socket, { ...savedRooms.get(room.code), theme: message.theme })) return true
         room.theme = message.theme

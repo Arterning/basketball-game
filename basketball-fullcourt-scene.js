@@ -31,7 +31,7 @@ export function createFullcourtScene(engine) {
   engine.scene.add(center, halfway, ground, key, new THREE.HemisphereLight("#e9f6ff", "#ab7351", 2.6))
 
   const actors = Array.from({ length: positions.length * teams.length }, (_, slot) => {
-    const actor = makePlayer(engine.scene, false, { opponent: teamOf(slot) === 1, decorate: false })
+    const actor = makePlayer(engine.scene, false, { opponent: teamOf(slot) === 1, teamJersey: true })
     actor.root.scale.y = heightScaleFor(slot)
     actor.root.visible = actor.marker.visible = false
     return actor
@@ -72,6 +72,28 @@ export function createFullcourtScene(engine) {
     if (floor) floor.visible = true
     for (const { paint } of nets) paint.color.set(courtThemes[name].accent ?? "#327984")
   }
+
+  const jerseyNumbers = ["1", "3", "7", "15", "33"]
+  let chosenTeams = []
+  function setTeams(lineup) {
+    if (lineup.every((team, index) => team === chosenTeams[index])) return
+    chosenTeams = [...lineup]
+    actors.forEach((actor, slot) => {
+      const side = teamOf(slot)
+      const team = courtThemes[lineup[side]]
+      const uniform = team?.uniform
+      const number = jerseyNumbers[slot % positions.length]
+      if (!uniform) {
+        actor.setUniform({ base: side ? "#b63a25" : "#17528e", edging: side ? "#ffbe63" : "#94daed",
+          numbers: "#fff5db", number })
+        return
+      }
+      actor.setUniform({ base: side ? "#f5f3ed" : uniform.base,
+        edging: side ? uniform.base : uniform.trim, numbers: side ? (uniform.awayNumbers ?? uniform.base) : uniform.numbers,
+        wordmark: team.wordmark.split(" ").at(-1), number })
+    })
+  }
+  setTeams(["default", "default"])
 
   function frame(snapshot, slot, dt) {
     if (!snapshot || slot < 0) return
@@ -159,5 +181,5 @@ export function createFullcourtScene(engine) {
     return inputDirection.set(-forward.z * x - forward.x * y, forward.x * x - forward.z * y)
   }
 
-  return { frame, setFirstPerson, movementFor, setTheme }
+  return { frame, setFirstPerson, movementFor, setTheme, setTeams }
 }

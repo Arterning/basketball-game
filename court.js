@@ -130,23 +130,27 @@ function jerseyNumber(parent) {
   const canvas = document.createElement("canvas")
   canvas.width = canvas.height = 128
   const context = canvas.getContext("2d")
-  context.fillStyle = "#fff5db"
   context.textAlign = "center"
   context.textBaseline = "middle"
-  context.font = "bold 95px sans-serif"
   const map = new THREE.CanvasTexture(canvas)
   map.colorSpace = THREE.SRGBColorSpace
   const material = new THREE.MeshStandardMaterial({ map, transparent: true, alphaTest: 0.4 })
   mesh(parent, new THREE.PlaneGeometry(0.24, 0.26), material, 0, 1.20, -0.164).rotation.y = Math.PI
   mesh(parent, new THREE.PlaneGeometry(0.19, 0.21), material, 0, 1.21, 0.166)
-  return (number) => {
+  return (number, { color = "#fff5db", wordmark = "" } = {}) => {
     context.clearRect(0, 0, canvas.width, canvas.height)
-    context.fillText(number, 64, 66)
+    context.fillStyle = color
+    if (wordmark) {
+      context.font = "bold 20px sans-serif"
+      context.fillText(wordmark, 64, 19, 120)
+    }
+    context.font = wordmark ? "bold 84px sans-serif" : "bold 95px sans-serif"
+    context.fillText(number, 64, wordmark ? 78 : 66)
     map.needsUpdate = true
   }
 }
 
-export function makePlayer(scene, robot, { opponent = false, decorate = true } = {}) {
+export function makePlayer(scene, robot, { opponent = false, decorate = true, teamJersey = false } = {}) {
   const root = new THREE.Group()
   const rig = joint(root, 0, 0)
   const waist = joint(rig, 0, 0.88)
@@ -162,6 +166,9 @@ export function makePlayer(scene, robot, { opponent = false, decorate = true } =
   const jersey = [[0, 0], [0.20, 0], [0.211, 0.10], [0.235, 0.25], [0.27, 0.41], [0.247, 0.49], [0.105, 0.53], [0, 0.53]]
   profile(torso, uniform, 0, 0.88, 0, jersey, 0.61)
   profile(torso, trim, 0, 0.88, 0, [[0.202, 0], [0.205, 0.035]], 0.63)
+  if (teamJersey) {
+    profile(torso, trim, 0, 0.88, 0, [[0.251, 0.476], [0.248, 0.492], [0.105, 0.534], [0.101, 0.53]], 0.64)
+  }
   const setNumber = decorate ? jerseyNumber(torso) : null
   oval(torso, skin, 0, 1.445, 0, 0.077, 0.11, 0.07)
   const head = joint(torso, 0, 0)
@@ -222,8 +229,15 @@ export function makePlayer(scene, robot, { opponent = false, decorate = true } =
     tag.color.set(away ? "#fa9865" : "#75d7ff")
     setNumber?.(away ? "02" : "11")
   }
+  function setUniform({ base, edging, numbers, wordmark, number }) {
+    uniform.color.set(base)
+    shorts.color.set(base)
+    trim.color.set(edging)
+    tag.color.set(edging)
+    setNumber?.(number, { color: numbers, wordmark })
+  }
   setTeam(robot || opponent)
-  return { root, rig, waist, torso, head, marker, arms, elbows, legs, knees, feet, hands, setTeam }
+  return { root, rig, waist, torso, head, marker, arms, elbows, legs, knees, feet, hands, setTeam, setUniform }
 }
 
 export function makeBall(scene) {

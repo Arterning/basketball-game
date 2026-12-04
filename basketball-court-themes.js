@@ -7,45 +7,55 @@ const warmMaple = ["#dbaa73", "#e3b67d", "#e9bf8a", "#d6a570", "#edc69a"]
 export const courtThemes = {
   default: { label: "默认木地板" },
   lakers: {
+    shortName: "湖人", uniform: { base: "#fdb927", trim: "#552583", numbers: "#552583", awayNumbers: "#552583" },
     label: "洛杉矶湖人", wordmark: "LOS ANGELES LAKERS", accent: "#552583",
     text: "#ffc72c", logo: "./assets/lakers-logo.svg", logoSize: 5.2,
     wood: maple,
   },
   celtics: {
+    shortName: "凯尔特人", uniform: { base: "#007a33", trim: "#ffffff", numbers: "#ffffff" },
     label: "波士顿凯尔特人", wordmark: "BOSTON CELTICS", accent: "#007a33",
     text: "#ffffff", logo: "./assets/celtics-logo.svg", logoSize: 4.4,
     wood: ["#c89055", "#d5a26b", "#dbac77", "#c99863", "#e0b585"],
     parquet: true,
   },
   warriors: {
+    shortName: "勇士", uniform: { base: "#1d428a", trim: "#ffc72c", numbers: "#ffc72c" },
     label: "金州勇士", wordmark: "GOLDEN STATE WARRIORS", accent: "#1d428a",
     text: "#ffc72c", logo: "./assets/warriors-logo.svg", logoSize: 4.6, wood: maple,
   },
   rockets: {
+    shortName: "火箭", uniform: { base: "#ce1141", trim: "#151515", numbers: "#ffffff" },
     label: "休斯敦火箭", wordmark: "HOUSTON ROCKETS", accent: "#ce1141", apron: "#151515",
     text: "#ffffff", logo: "./assets/rockets-logo.svg", logoSize: 4.8, wood: warmMaple,
   },
   timberwolves: {
+    shortName: "森林狼", uniform: { base: "#0c2340", trim: "#a4c639", numbers: "#ffffff" },
     label: "明尼苏达森林狼", wordmark: "MINNESOTA TIMBERWOLVES", accent: "#236192", apron: "#0c2340",
     text: "#a4c639", logo: "./assets/timberwolves-logo.svg", logoSize: 4.6, wood: paleMaple,
   },
   nuggets: {
+    shortName: "掘金", uniform: { base: "#0e2240", trim: "#fec524", numbers: "#fec524" },
     label: "丹佛掘金", wordmark: "DENVER NUGGETS", accent: "#0e2240", apron: "#0e2240",
     text: "#fec524", logo: "./assets/nuggets-logo.svg", logoSize: 4.7, wood: warmMaple,
   },
   mavericks: {
+    shortName: "独行侠", uniform: { base: "#00538c", trim: "#bbc4ca", numbers: "#ffffff" },
     label: "达拉斯独行侠", wordmark: "DALLAS MAVERICKS", accent: "#00538c", apron: "#002b5e",
     text: "#edf0f3", logo: "./assets/mavericks-logo.svg", logoSize: 4.9, wood: paleMaple,
   },
   heat: {
+    shortName: "热火", uniform: { base: "#101010", trim: "#98002e", numbers: "#ffffff" },
     label: "迈阿密热火", wordmark: "MIAMI HEAT", accent: "#98002e", apron: "#151515",
     text: "#f9a01b", logo: "./assets/heat-logo.svg", logoSize: 5.0, wood: paleMaple,
   },
   pistons: {
+    shortName: "活塞", uniform: { base: "#1d42ba", trim: "#c8102e", numbers: "#ffffff" },
     label: "底特律活塞", wordmark: "DETROIT PISTONS", accent: "#c8102e", apron: "#1d42ba",
     text: "#ffffff", logo: "./assets/pistons-logo.svg", logoSize: 4.6, wood: maple,
   },
   bulls: {
+    shortName: "公牛", uniform: { base: "#ce1141", trim: "#101010", numbers: "#ffffff" },
     label: "芝加哥公牛", wordmark: "CHICAGO BULLS", accent: "#ce1141",
     text: "#ffffff", logo: "./assets/bulls-logo.svg", logoSize: 4.8, wood: warmMaple,
   },

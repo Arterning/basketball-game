@@ -7,7 +7,7 @@ import { positions, teams, teamOf, roleFor } from "./basketball-team-ai.js"
 
 const elements = Object.fromEntries([
   "arena", "menu", "camera-options", "first-person", "third-person", "full-status", "full-entry", "full-lobby", "full-create", "full-reopen", "full-join", "full-code",
-  "full-invite", "full-court-theme", "full-copy", "full-roster", "full-start", "full-rematch", "full-exit",
+  "full-invite", "full-court-theme", "full-home-team", "full-away-team", "home-team-name", "away-team-name", "full-copy", "full-roster", "full-start", "full-rematch", "full-exit",
   "blue-score", "red-score", "clock", "role", "play-state", "callout", "dunk-hint", "meter", "meter-label", "needle", "full-touch-steal", "full-touch-spin",
 ].map((id) => [id, document.getElementById(id)]))
 const score = document.querySelector(".scoreboard")
@@ -89,12 +89,36 @@ const themePicker = elements["full-court-theme"]
 for (const [name, { label }] of Object.entries(courtThemes)) themePicker.add(new Option(label, name))
 themePicker.addEventListener("change", () => send({ type: "court-theme", theme: themePicker.value }))
 
+const teamPickers = [elements["full-home-team"], elements["full-away-team"]]
+const scoreLabels = [elements["home-team-name"], elements["away-team-name"]]
+for (const [side, picker] of teamPickers.entries()) {
+  picker.add(new Option(teams[side], "default"))
+  for (const [name, team] of Object.entries(courtThemes)) {
+    if (team.uniform) picker.add(new Option(team.label, name))
+  }
+  picker.addEventListener("change", () => send({ type: "team-theme", side, theme: picker.value }))
+}
+
+function lineupNames() {
+  const names = teams.map((fallback, side) => courtThemes[lobby?.lineup?.[side]]?.shortName ?? fallback)
+  return names[0] === names[1] ? [names[0] + "（主）", names[1] + "（客）"] : names
+}
+
 function renderLobby() {
   const playing = lobby.status === "playing"
   const waiting = lobby.status === "lobby"
   themePicker.value = lobby.theme
   themePicker.disabled = !waiting || !lobby.host
   scene.setTheme(lobby.theme)
+  const lineup = lobby.lineup ?? ["default", "default"]
+  scene.setTeams(lineup)
+  const names = lineupNames()
+  const columns = elements["full-roster"].querySelectorAll("h3")
+  for (const [side, picker] of teamPickers.entries()) {
+    picker.disabled = !waiting || !lobby.host
+    picker.value = lineup[side]
+    columns[side].textContent = scoreLabels[side].textContent = names[side]
+  }
   elements.menu.hidden = playing
   score.hidden = elements["camera-options"].hidden = !playing
   elements["full-entry"].hidden = true
@@ -115,7 +139,7 @@ function renderLobby() {
     status.textContent = identity + instruction
   } else {
     status.textContent = lobby.status === "finished" && snapshot
-      ? teams[snapshot.state.winner] + "获胜 · " + snapshot.state.scores.join(" : ") : ""
+      ? names[snapshot.state.winner] + "获胜 · " + snapshot.state.scores.join(" : ") : ""
   }
   const buttons = [...elements["full-roster"].querySelectorAll("button")]
   lobby.roster.forEach((occupant, slot) => {
@@ -259,7 +283,7 @@ engine.onUpdate((dt) => {
   elements["blue-score"].textContent = state.scores[0]
   elements["red-score"].textContent = state.scores[1]
   elements.clock.textContent = Math.max(0, state.remaining).toFixed(1)
-  elements.role.textContent = teams[teamOf(slot)] + " · " + positions[slot % positions.length]
+  elements.role.textContent = lineupNames()[teamOf(slot)] + " · " + positions[slot % positions.length]
   elements["play-state"].textContent = state.inbounding ? "底线发球" : state.rebounding ? "空格抢篮板" : state.looseBall ? "争抢活球" : state.owner === slot ? (state.gathered ? "已收球 · 传球或投篮" : "持球")
     : state.attackingTeam === teamOf(slot) ? "跑位接应" : "防守"
   if (state.callout !== lastCall) { lastCall = state.callout; callUntil = now + 1000 }

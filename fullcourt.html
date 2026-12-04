@@ -13,8 +13,8 @@
   <main id="arena" aria-label="全场篮球场"></main>
   <header class="scoreboard" hidden>
     <h1>全场 5v5</h1>
-    <div><span>蓝队</span><strong id="blue-score">0</strong></div>
-    <div><span>红队</span><strong id="red-score">0</strong></div>
+    <div><span id="home-team-name">蓝队</span><strong id="blue-score">0</strong></div>
+    <div><span id="away-team-name">红队</span><strong id="red-score">0</strong></div>
     <div><span>进攻时间</span><strong id="clock">24.0</strong></div>
     <div><span id="role"></span><strong id="play-state"></strong></div>
   </header>
@@ -36,6 +36,8 @@
       </div>
       <div id="full-lobby" hidden>
         <button id="full-start" type="button" hidden aria-describedby="full-status">开始比赛</button>
+        <label class="difficulty-setting" for="full-home-team"><span>主队</span><select id="full-home-team"></select></label>
+        <label class="difficulty-setting" for="full-away-team"><span>客队</span><select id="full-away-team"></select></label>
         <label class="difficulty-setting" for="full-court-theme"><span>球场地板</span><select id="full-court-theme"></select></label>
         <label for="full-invite">邀请链接</label>
         <div class="full-invite-row"><input id="full-invite" type="url" readonly><button id="full-copy" type="button">复制</button></div>
