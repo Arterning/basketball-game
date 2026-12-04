@@ -292,7 +292,8 @@ engine.onUpdate((dt) => {
   const defense = teamOf(slot) !== state.attackingTeam
   elements["full-touch-steal"].textContent = defense ? "抢断" : "胯下"
   elements["full-touch-steal"].disabled = (!holding || state.gathered) && !defense
-  elements["full-touch-spin"].disabled = !holding || state.gathered
+  elements["full-touch-spin"].textContent = defense ? "张手防守" : "转身"
+  elements["full-touch-spin"].disabled = !defense && (!holding || state.gathered)
   const timing = state.dunkMeter ?? state.quickStopMeter ?? { ideal: 0.56, limit: 0.95, window: state.window }
   elements["dunk-hint"].hidden = !holding || !state.dunkReady || state.charge > 0
   elements.meter.hidden = !holding || state.charge <= 0
