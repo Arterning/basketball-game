@@ -579,6 +579,7 @@ export function createFullcourt(actors, ballObject) {
     }
     const dip = dribble?.kind === "between" ? Math.sin(Math.PI * dribble.time / dribble.duration) : 0
     const bump = Math.sin(Math.PI * MathUtils.clamp((contactCooldown - player.contactCooldown) / 0.20, 0, 1))
+    actor.waist.rotation.y = actor.waist.rotation.z = 0
     actor.waist.rotation.x = (defending ? 0.34 : 0.22 + dip * 0.36) + 0.31 * bump + 0.24 * braking
     actor.rig.position.y -= dip * 0.09
     for (const [index, arm] of actor.arms.entries()) {
@@ -613,9 +614,13 @@ export function createFullcourt(actors, ballObject) {
       actor.rig.rotation.x = (x * Math.sin(yaw) + z * Math.cos(yaw)) * tilt
       actor.rig.rotation.z = -(x * Math.cos(yaw) - z * Math.sin(yaw)) * tilt
     }
-    if (speed > 0.23 && !dunk && !(player.stagger && player.fallen)) {
-      player.stride += speed * dt * strideRadiansPerMeter
-      applyCourtSteps(actor, velocity, player.stride, defending)
+    if (speed > 0.23 && !dunk && !player.jump && !player.landingTime && !(player.stagger && player.fallen)) {
+      const speedBlend = MathUtils.smoothstep(speed, runSpeed, sprintSpeed)
+      player.stride += speed * dt * strideRadiansPerMeter / (1.12 + speedBlend * 0.22)
+      applyCourtSteps(actor, velocity, player.stride, defending, {
+        swingArms: !dribble && !player.charge && !player.fake && !player.swipe && !player.stagger,
+        dribbleHand: holding ? player.ballHand : -1,
+      })
     }
   }
   const downArm = new Vector3(0, -1, 0)
