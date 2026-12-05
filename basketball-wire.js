@@ -1,4 +1,4 @@
-export const actions = ["jump", "between", "spin", "sprint", "post"]
+export const actions = ["jump", "between", "spin", "sprint", "contact"]
 
 export const heldDribbleActions = ["between", "spin"]
 

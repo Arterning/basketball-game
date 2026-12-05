@@ -11,7 +11,7 @@ const practice = new URLSearchParams(location.search).get("mode") === "practice"
 
 const ui = Object.fromEntries(
   ["arena", "score", "robot-score", "possession", "clock", "accuracy", "callout", "meter", "needle",
-    "shot-type", "dunk-hint", "menu", "menu-title", "summary", "difficulty", "start", "dash", "dash-key", "shoot", "between", "spin", "post", "first-person", "third-person", "opponent-label", "bot-settings", "home-actions", "room-panel", "room-code", "room-status", "room-form", "room-input", "create-room", "leave-room", "copy-room", "invite-controls", "invite-url", "invite-local-note", "rematch", "home"]
+    "shot-type", "dunk-hint", "menu", "menu-title", "summary", "difficulty", "start", "dash", "dash-key", "shoot", "between", "spin", "contact", "first-person", "third-person", "opponent-label", "bot-settings", "home-actions", "room-panel", "room-code", "room-status", "room-form", "room-input", "create-room", "leave-room", "copy-room", "invite-controls", "invite-url", "invite-local-note", "rematch", "home"]
     .map((id) => [id, document.getElementById(id)])
 )
 const engine = createEngine({
@@ -25,7 +25,7 @@ const input = createInput({
     sprint: ["KeyL", "TouchDash"],
     between: ["KeyJ", "TouchBetween"],
     spin: ["KeyK", "TouchSpin"],
-    post: ["KeyB", "TouchPost"],
+    contact: ["KeyB", "TouchContact"],
     camera: ["KeyV"],
   },
 })
@@ -72,7 +72,7 @@ function movementFor(defending) {
 }
 let mode = "home"
 
-for (const [button, code] of [[ui.dash, "TouchDash"], [ui.between, "TouchBetween"], [ui.spin, "TouchSpin"], [ui.post, "TouchPost"], [ui.shoot, "Space"]]) {
+for (const [button, code] of [[ui.dash, "TouchDash"], [ui.between, "TouchBetween"], [ui.spin, "TouchSpin"], [ui.contact, "TouchContact"], [ui.shoot, "Space"]]) {
   button.addEventListener("pointerdown", (event) => {
     button.setPointerCapture(event.pointerId)
     input.press(code)
@@ -248,7 +248,8 @@ function startBot() {
     document.title = "半场练习"
     document.querySelector(".scoreboard h1").textContent = "半场练习"
     ui.home.textContent = "返回模式选择"
-    robot.root.visible = robot.marker.visible = false
+    robot.root.visible = true
+    robot.marker.visible = false
   }
   frameInFlight = false
   sprintEffects.reset()
@@ -273,7 +274,7 @@ function applyHud(state, defending, seat) {
   ui["dunk-hint"].hidden = !dunkReady
   ui.shoot.textContent = defending ? "封盖" : dunkReady ? "扣篮" : "投篮"
   ui.between.textContent = defending ? "抢断" : "胯下"
-  ui.post.setAttribute("aria-pressed", String(!defending && state.post))
+  ui.spin.textContent = defending ? "架肩" : "转身"
   const sprinting = !defending && state.sprinting
   ui["dash-key"].classList.toggle("sprinting", sprinting)
   ui.dash.classList.toggle("sprinting", sprinting)

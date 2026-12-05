@@ -16,7 +16,7 @@ const vendor = resolve(root, "node_modules/three")
 const staticFiles = new Set(["index.html", "halfcourt.html", "style.css", "report.js", "basketball.js", "court.js",
   "net.js", "basketball-gait.js", "basketball-shot-pose.js", "basketball-dribble.js", "basketball-dunk-effects.js", "basketball-sprint-effects.js", "basketball-match.js", "basketball-online.js", "basketball-wire.js", "welcome.js",
   "fullcourt.html", "basketball-court-themes.js", "basketball-fullcourt-client.js", "basketball-fullcourt-scene.js", "basketball-crowd.js",
-  "basketball-fullcourt.js", "basketball-team-ai.js", "basketball-dunk-pose.js", "assets/music1.mp4"])
+  "basketball-fullcourt.js", "basketball-team-ai.js", "basketball-dunk-pose.js", "basketball-contact.js", "assets/music1.mp4"])
 for (const { logo } of Object.values(courtThemes)) {
   if (logo) staticFiles.add(logo.slice(2))
 }

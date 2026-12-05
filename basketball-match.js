@@ -1,3 +1,4 @@
+import { applyContactPose, knockbackSpeed, contactReach, contactCooldown, fallDuration, shoveDuration } from "./basketball-contact.js"
 import { applyDunkGrip, chooseDunkStyle, dunkLabel, dunkReleaseHeight } from "./basketball-dunk-pose.js"
 import { applyShotPose, shotBallPosition } from "./basketball-shot-pose.js"
 import { dribbleMoves } from "./basketball-dribble.js"
@@ -44,15 +45,13 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
   const betweenFeet = new THREE.Vector3()
   const dribbleHand = new THREE.Vector3()
   const crossoverDuration = 0.18
-  const chainActions = ["jump", "sprint", "spin", "between", "post"]
+  const chainActions = ["jump", "sprint", "spin", "between"]
   const stealWindup = 0.32
   const humanStealWindup = 0.15
   const crossoverStealWindup = 0.065
   const stealReachDuration = 0.18
   const palmRadius = 0.055
   const ballRadius = 0.12
-  const postStepDuration = 0.22
-  const postBounceRate = 8.2
   const shotHoldThreshold = 0.17
   const fakeDuration = 0.20
   const waypoint = new THREE.Vector3()
@@ -116,8 +115,6 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
   // is the player's left when moving toward the far end of the court.
   let ballSide = 1
   let crossover = null
-  let post = null
-  let postProtected = false
   let idleBallTime = 0
   let lastLateral = 0
   let lastLateralAt = -Infinity
@@ -125,6 +122,12 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
   let chasing = false
 
   const clamp = THREE.MathUtils.clamp
+  const contactStates = [player, robot].map(actor => ({
+    actor, knockback: new THREE.Vector3(), cooldown: 0, stagger: 0, fallen: false, fallSpeed: 0,
+  }))
+  const [playerContact, robotContact] = contactStates
+  const contactDirection = new THREE.Vector3()
+  let sprintTravel = 0
   let practiceSpot = null
   const space = () => practice ? Infinity : Math.hypot(player.root.position.x - robot.root.position.x, player.root.position.z - robot.root.position.z)
   const basketDistance = () => Math.hypot(player.root.position.x, player.root.position.z - court.rimZ)
@@ -138,6 +141,8 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
   }
 
   function prepareRound() {
+    for (const contact of contactStates) contact.cooldown = contact.stagger = 0
+    sprintTravel = 0
     remaining = clockDuration
     playerDefense = null
     playerDefenseCooldown = robotGather = robotAttackTime = 0
@@ -152,8 +157,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
     dribble = null
     pendingAction = null
     ballSide = 1
-    crossover = post = null
-    postProtected = false
+    crossover = null
     idleBallTime = 0
     lastLateral = 0
     lastLateralAt = -Infinity
@@ -197,7 +201,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
     keepsPossession = made
     phase = "result"
     resultTime = practice ? 0.55 : 1.3
-    dribble = crossover = post = pendingAction = null
+    dribble = crossover = pendingAction = null
     charge = fake = 0
     callout = message
   }
@@ -281,67 +285,9 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
     }
   }
 
-  function updatePost(dt, elapsed, action) {
-    const playerPos = player.root.position
-    const defender = robot.root.position
-    const pressed = action === "post"
-    if (post && !pressed && (action || input.move.lengthSq() > 0.04)) {
-      post = null
-      callout = ""
-      return false
-    }
-
-    if (!post) {
-      if (!pressed || dribble || remaining <= 0) return false
-      toRim.set(-playerPos.x, 0, rim.z - playerPos.z).normalize()
-      delta.set(defender.x - playerPos.x, 0, defender.z - playerPos.z)
-      if (!practice && (delta.length() > 1.55 || delta.dot(toRim) < 0.30)) {
-        callout = "贴近正面的防守人再背打"
-        return false
-      }
-      finishCrossover(elapsed, true)
-      bounceStarted = elapsed
-      dash = 0
-      if (defend === "steal") defend = "guard"
-      post = { time: 0, distance: 0 }
-      postProtected = true
-      callout = input.touch ? "背身护球 · 连点背打往里顶" : "背身护球 · 连按 B 往里顶"
-      return true
-    }
-
-    if (pressed && post.time === 0) {
-      post.distance = Math.min(0.52 / difficulty.speed, Math.max(0, basketDistance() - 0.94))
-      if (post.distance > 0.01) {
-        post.time = postStepDuration
-        callout = "背身顶进"
-      } else {
-        callout = "已到篮下"
-      }
-    }
-
-    if (post.time > 0) {
-      postProtected = true
-      if (defend === "steal") stealEvaded = true
-      const previous = 1 - post.time / postStepDuration
-      post.time = Math.max(0, post.time - dt)
-      const progress = 1 - post.time / postStepDuration
-      const step = post.distance * (THREE.MathUtils.smoothstep(progress, 0, 1) - THREE.MathUtils.smoothstep(previous, 0, 1))
-      toRim.set(-playerPos.x, 0, rim.z - playerPos.z).normalize()
-      delta.set(defender.x - playerPos.x, 0, defender.z - playerPos.z)
-      playerPos.addScaledVector(toRim, step)
-      if (!practice && delta.dot(toRim) > 0.35 && delta.lengthSq() < 1.25 ** 2) {
-        defender.addScaledVector(toRim, step)
-      }
-      playerVelocity.copy(toRim).multiplyScalar(step / dt)
-      stride += step * 5
-      robotStride += step * 7
-    }
-    return true
-  }
-
   function advancePlayer(dt, elapsed, action) {
     playerVelocity.set(0, 0, 0)
-    if (!dt || charge || pickedUpDribble || updatePost(dt, elapsed, action)) return
+    if (!dt || charge || pickedUpDribble || playerContact.stagger) return
 
     if (action === "between" || action === "spin") startDribbleMove(action, elapsed)
 
@@ -366,6 +312,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
           if (dashDirection.lengthSq() < 0.001) dashDirection.z = -1
         }
         dashDirection.normalize()
+        sprintTravel = 0
         dash = 0.29
         dashCooldown = 0.85
       }
@@ -554,11 +501,11 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
   }
 
   function isProtectingBall() {
-    return pickedUpDribble || (post ? postProtected : !crossover && playerVelocity.lengthSq() <= 0.1)
+    return pickedUpDribble || (!crossover && playerVelocity.lengthSq() <= 0.1)
   }
 
   function canStealDribble(elapsed) {
-    if (charge || fake || dribble || postProtected) return false
+    if (charge || fake || dribble) return false
     const angle = player.root.rotation.y
     const x = robot.root.position.x - player.root.position.x
     const z = robot.root.position.z - player.root.position.z
@@ -569,8 +516,8 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
       return defenderFront > 0.28 && progress >= 0.12 && progress <= 0.88
     }
 
-    if (defenderSide * ballSide < 0.18 || (post && defenderFront < 0.40)) return false
-    if (!post && isProtectingBall()) {
+    if (defenderSide * ballSide < 0.18) return false
+    if (isProtectingBall()) {
       const ballX = ball.position.x - player.root.position.x
       const ballZ = ball.position.z - player.root.position.z
       // A held ball remains exposed on its own side of the player's body.
@@ -609,7 +556,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
     if (defendTime >= stealEnd) {
       recover(0.68)
       if (!charge && !fake) {
-        callout = stealEvaded ? (post ? "背身护住球" : "转身躲过抢断") : "抢断落空"
+        callout = stealEvaded ? "转身躲过抢断" : "抢断落空"
       }
     }
   }
@@ -648,7 +595,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
   }
 
   function stepTowardStealBall(position, distance) {
-    if (postProtected || defendTime < stealReadyAt || defendTime > stealReadyAt + stealReachDuration) return
+    if (defendTime < stealReadyAt || defendTime > stealReadyAt + stealReachDuration) return
     delta.subVectors(ball.position, position).setY(0)
     const gap = delta.length()
     if (gap > 0.001) position.addScaledVector(delta, Math.min(distance, gap) / gap)
@@ -713,7 +660,10 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
   }
 
   function updateRobot(dt, elapsed = 0) {
-    if (practice) return
+    if (practice || robotContact.stagger) {
+      robotVelocity.set(0, 0, 0)
+      return
+    }
     if (humanInputs) {
       updateHumanDefender(dt)
       return
@@ -726,14 +676,12 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
     if (phase !== "play" && defend === "steal") recover(0.68)
     const oldX = position.x
     const oldZ = position.z
-    const holdingStill = phase === "play" && !post && !charge && !fake && !dribble && isProtectingBall()
+    const holdingStill = phase === "play" && !charge && !fake && !dribble && isProtectingBall()
     idleBallTime = holdingStill ? idleBallTime + dt : 0
     const canTrack = defend === "guard" && recovery <= 0 && elapsed >= reactionUntil
     const windingUp = defend === "steal" && defendTime < stealReadyAt
     if (phase === "play" && (canTrack || windingUp)) {
-      if (post && dt > 0) {
-        circleBallHandler(dt, player.root.rotation.y + ballSide * 0.56)
-      } else if (idleBallTime > 0.95 && dt > 0 && space() < 2.65) {
+      if (idleBallTime > 0.95 && dt > 0 && space() < 2.65) {
         circleBallHandler(dt, Math.atan2(ball.position.x - playerPos.x, ball.position.z - playerPos.z) + ballSide * 0.59, 1.06)
       } else {
         toRim.set(-playerPos.x, 0, rim.z - playerPos.z).normalize()
@@ -819,7 +767,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
       : gather ? THREE.MathUtils.smoothstep(charge, 0, shotHoldThreshold) : 0
     const crossProgress = crossover ? clamp((elapsed - crossover.started) / crossoverDuration, 0, 1) : 0
     const crouch = charge ? 1 - THREE.MathUtils.smoothstep(charge, 0.10, 0.29)
-      : shooting || dunk ? 0.10 : post || dribble || crossover ? 1 : running ? 0.80 : 0.65
+      : shooting || dunk ? 0.10 : dribble || crossover ? 1 : running ? 0.80 : 0.65
     airborne = Math.max(0, airborne - dt)
     player.root.position.y = charge
       ? 0.48 * Math.sin(Math.PI * clamp((charge - shotHoldThreshold) / 0.94, 0, 1))
@@ -833,13 +781,13 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
       player.rig.position.y = 0
       player.root.position.y = dunkReleaseHeight(player, rim) * dunkLift
     }
-    const postBounce = post ? Math.abs(Math.cos((elapsed - bounceStarted) * postBounceRate)) : 0
-    const postEffort = post ? Math.sin(Math.PI * post.time / postStepDuration) : 0
     const playerAngle = player.root.rotation.y
     const lateralDrive = playerVelocity.x * Math.cos(playerAngle) - playerVelocity.z * Math.sin(playerAngle)
     const playerLean = clamp(lateralDrive * -0.039, -0.24, 0.24)
+    player.rig.rotation.set(0, 0, 0)
+    robot.rig.rotation.set(0, 0, 0)
     player.waist.rotation.y = robot.waist.rotation.y = 0
-    player.waist.rotation.x = post ? -0.11 - 0.20 * postEffort : 0.38 * crouch + 0.09 * fakeLift
+    player.waist.rotation.x = 0.38 * crouch + 0.09 * fakeLift
     player.waist.rotation.z = crossover
       ? crossover.toHand * Math.sin(crossProgress * Math.PI) * -0.26 : playerLean
     const jumping = defend === "block" && defendTime > 0.12
@@ -850,16 +798,16 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
     const defenderCrouch = 1 - THREE.MathUtils.smoothstep(robot.root.position.y, 0, 0.24)
     robot.waist.rotation.x = defenderCrouch * (defend === "steal" ? 0.48 : 0.39)
     robot.waist.rotation.z = defenderCrouch * clamp(-lateralShuffle * 0.043, -0.22, 0.22)
-    const playerRunning = running && !dunk && !shooting && !fake && !post && !dribble && !crossover && !playerDefense
+    const playerRunning = running && !dunk && !shooting && !fake && !dribble && !crossover && !playerDefense
     const robotRunning = phase === "play" && robotVelocity.lengthSq() > 0.12 &&
-      defend === "guard" && !post && !robotGather
+      defend === "guard" && !robotGather
     const playerAttacks = possession === "player"
     const runLean = playerRunning && playerAttacks ? THREE.MathUtils.smoothstep(playerVelocity.length(), runSpeed * 0.85, sprintSpeed) * 0.22 : 0
     player.waist.rotation.x += runLean
     if (dunk) player.waist.rotation.set(0, 0, 0)
     if (robotRunning && !playerAttacks) robot.waist.rotation.x += 0.10
-    const lowReach = defend === "steal" && !post && isProtectingBall() ? 1 : 0
-    const shuffling = postEffort > 0 || robotVelocity.lengthSq() > 0.12
+    const lowReach = defend === "steal" && isProtectingBall() ? 1 : 0
+    const shuffling = robotVelocity.lengthSq() > 0.12
     for (let i = 0; i < 2; i++) {
       const side = i === 0 ? -1 : 1
       player.hands[i].rotation.set(0, 0, 0)
@@ -877,7 +825,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
       player.elbows[i].rotation.x = shooting ? -0.40 - 0.20 * (airborne > 0) : handOnBall ? -0.38 : -0.51
 
       if (protecting && handOnBall) {
-        player.arms[i].rotation.x = post ? -0.56 : 0.95
+        player.arms[i].rotation.x = 0.95
         player.arms[i].rotation.z = side * 0.32
         player.elbows[i].rotation.x = -0.55
       }
@@ -893,13 +841,6 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
         player.arms[i].rotation.z = side * 0.08
         player.elbows[i].rotation.x = -0.48 - fakeLift * 0.23
         player.knees[i].rotation.x += fakeLift * 0.32
-      }
-
-      if (post) {
-        player.legs[i].rotation.x = -0.60 + step * postEffort * 0.33
-        player.knees[i].rotation.x = 1.10 + postEffort * 0.24
-        player.arms[i].rotation.x = handOnBall ? -0.54 - 0.16 * postBounce : -0.36
-        player.arms[i].rotation.z = side * 0.33
       }
 
       if (split > 0) {
@@ -946,7 +887,6 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
       robot.elbows[i].rotation.x = defend === "block" ? -0.19 : defend === "steal" && defendTime >= stealReadyAt ? -0.15 : -0.52
       if (playerAttacks && defend === "guard") {
         spreadGuardArms(robot, i, side)
-        if (post) robot.arms[i].rotation.x = -0.72 - 0.30 * postEffort
       } else if (!playerAttacks && !playerDefense) {
         spreadGuardArms(player, i, side)
       }
@@ -966,6 +906,10 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
     }
     plantStance(player)
     plantStance(robot)
+    for (const contact of contactStates) {
+      contact.actor.waist.rotation.x += 0.31 * Math.sin(Math.PI * THREE.MathUtils.smoothstep(contactCooldown - contact.cooldown, 0, 0.20))
+      applyContactPose(contact.actor, contact)
+    }
     if (defend === "steal" && defendTime >= stealReadyAt) {
       const arm = robot.arms[stealHand]
       robot.torso.worldToLocal(handAim.copy(ball.position)).sub(arm.position).normalize()
@@ -984,7 +928,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
       shotBallPosition(player, shotLift(), 0, ball.position)
       return
     }
-    if (!post && !dribble && isProtectingBall()) {
+    if (!dribble && isProtectingBall()) {
       ball.position.y += 0.045
       return
     }
@@ -1024,12 +968,16 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
         ? THREE.MathUtils.lerp(crossover.height, 0.13, progress * 2)
         : THREE.MathUtils.lerp(0.13, dribbleHand.y, progress * 2 - 1)
     } else {
-      const bounce = Math.abs(Math.cos((elapsed - bounceStarted) * (post ? postBounceRate : 6.8)))
+      const bounce = Math.abs(Math.cos((elapsed - bounceStarted) * 6.8))
       ball.position.y = THREE.MathUtils.lerp(0.13, ball.position.y, bounce)
     }
   }
 
   function updatePlayerDefense(dt) {
+    if (playerContact.stagger) {
+      playerVelocity.set(0, 0, 0)
+      return
+    }
     playerDefenseCooldown = Math.max(0, playerDefenseCooldown - dt)
     if (playerDefense) {
       playerDefense.time += dt
@@ -1128,6 +1076,11 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
 
     const attacker = robot.root.position
     const defender = player.root.position
+    if (robotContact.stagger) {
+      poseDefense(dt, elapsed)
+      updateRobotBall(elapsed)
+      return
+    }
     if (robotGather > 0) {
       robotGather += dt
     } else {
@@ -1219,10 +1172,56 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
     }
   }
 
+  function updateContact(dt) {
+    for (const contact of contactStates) {
+      contact.cooldown = Math.max(0, contact.cooldown - dt)
+      if (!contact.stagger) continue
+      const position = contact.actor.root.position
+      const step = Math.min(dt, contact.stagger)
+      position.addScaledVector(contact.knockback, knockbackSpeed(contact) * step)
+      position.x = clamp(position.x, -court.width / 2 + 0.24, court.width / 2 - 0.24)
+      position.z = clamp(position.z, -court.length / 2 + 0.24, court.length / 2 - 0.24)
+      contact.stagger = Math.max(0, contact.stagger - dt)
+    }
+  }
+
+  function tryContact(controls, source, target, holding, braced = false) {
+    if (!controls.pressed("contact") || source.cooldown || source.stagger || target.stagger || remaining <= 0) return false
+    if (holding && (charge || pickedUpDribble || controls.down("jump") || controls.pressed("jump"))) return false
+    const knockback = delta.subVectors(target.actor.root.position, source.actor.root.position).setY(0)
+    const gap = knockback.length()
+    if (gap < 0.001 || gap > contactReach) return false
+    contactDirection.set(controls.move.x, 0, controls.move.y)
+    const directed = contactDirection.lengthSq() > 0.01
+    if (directed && knockback.dot(contactDirection.normalize()) < gap * 0.57) return false
+
+    source.cooldown = contactCooldown
+    target.fallen = directed && !braced
+    target.stagger = target.fallen ? fallDuration : shoveDuration
+    target.fallSpeed = 10.2 + (holding ? 1.45 * sprintTravel : 0)
+    target.knockback.copy(knockback).divideScalar(gap)
+    if (holding) sprintTravel = 0
+
+    if (target === robotContact) {
+      recover(target.stagger)
+      robotGather = 0
+      robotVelocity.set(0, 0, 0)
+    } else {
+      charge = fake = dash = 0
+      quickStop = false
+      dribble = crossover = pendingAction = null
+      playerVelocity.set(0, 0, 0)
+    }
+    callout = target.fallen ? "对抗倒地" : "对抗撞开"
+    if (target.fallen && !holding) finishRound("对抗倒地 · 掉球")
+    return true
+  }
+
   function takeChainedAction() {
+    if (playerContact.stagger) return null
     const pressed = chainActions.find((action) => (!pickedUpDribble || action === "jump") && input.pressed(action))
     if (pressed) pendingAction = pressed
-    if (!pendingAction || dribble || dash > 0 || charge || post?.time > 0 || remaining <= 0) return null
+    if (!pendingAction || dribble || dash > 0 || charge || remaining <= 0) return null
     if (pendingAction === "sprint" && dashCooldown > 0) return null
 
     const action = pendingAction
@@ -1238,6 +1237,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
     if (!practice) remaining = Math.max(0, remaining - dt)
     dashCooldown = Math.max(0, dashCooldown - dt)
     dash = Math.max(0, dash - dt)
+    if (dash === 0) sprintTravel = 0
     if (fake) {
       fake += dt
       if (fake >= fakeDuration) {
@@ -1245,29 +1245,33 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
         bounceStarted = elapsed
       }
     }
+    const defenseInput = humanInputs?.[1 - attackSeat]
+    if (!playerContact.stagger) {
+      tryContact(input, playerContact, robotContact, true,
+        defend === "guard" && Boolean(defenseInput?.down("spin")))
+    }
+    if (defenseInput && defend !== "block") {
+      tryContact(defenseInput, robotContact, playerContact, false)
+      if (phase !== "play") return
+    }
     const action = takeChainedAction()
-    postProtected = false
     const position = player.root.position
     if (humanInputs) attackStart.copy(position)
     advancePlayer(dt, elapsed, action)
-    if (humanInputs && !post && playerVelocity.lengthSq() > 0) {
+    if (humanInputs && playerVelocity.lengthSq() > 0) {
       const defender = robot.root.position
       stride -= playerVelocity.length() * dt * strideRadiansPerMeter
       stopAtBody(position, attackStart, defender, guardRadius(attackStart, defender, defend === "guard"))
       playerVelocity.subVectors(position, attackStart).setY(0).divideScalar(dt || 1)
       stride += playerVelocity.length() * dt * strideRadiansPerMeter
     }
+    if (dash > 0) sprintTravel = Math.min(3.6, sprintTravel + playerVelocity.length() * dt)
     const previousYaw = player.root.rotation.y
-    if (post) {
-      face(player, 0, rim.z)
-      player.root.rotation.y += Math.PI
-    } else {
-      face(player, 0, rim.z)
-      if (!dribble && !fake && !charge && action !== "jump") {
-        const lateral = Math.abs(playerVelocity.x) > 0.35
-        const target = lateral ? Math.atan2(playerVelocity.x, playerVelocity.z) : player.root.rotation.y
-        player.root.rotation.y = previousYaw + angleDelta(previousYaw, target) * (1 - Math.exp(-21 * dt))
-      }
+    face(player, 0, rim.z)
+    if (!dribble && !fake && !charge && action !== "jump") {
+      const lateral = Math.abs(playerVelocity.x) > 0.35
+      const target = lateral ? Math.atan2(playerVelocity.x, playerVelocity.z) : player.root.rotation.y
+      player.root.rotation.y = previousYaw + angleDelta(previousYaw, target) * (1 - Math.exp(-21 * dt))
     }
     if (dribble) {
       dribble.time += dt
@@ -1294,7 +1298,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
       }
     }
     if (action === "jump") {
-      quickStop = !post && !pickedUpDribble && !inDunkZone() && input.move.lengthSq() > 0.10
+      quickStop = !pickedUpDribble && !inDunkZone() && input.move.lengthSq() > 0.10
       finishCrossover(elapsed, true)
       fake = 0
       charge = Number.EPSILON
@@ -1342,7 +1346,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
           contested: contest >= 0.18 }
     return {
       phase, round, possession, attackSeat, winner, remaining, callout, dunkReady, meter,
-      sprinting: phase === "play" && dash > 0, post: Boolean(post),
+      sprinting: phase === "play" && dash > 0,
       scores: humanInputs ? humanMakes.slice() : [makes, robotMakes],
       attempts: humanInputs ? humanAttempts.slice() : [attempts, 0],
     }
@@ -1350,9 +1354,13 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
 
   function step(dt, elapsed) {
     if (humanInputs) input = humanInputs[attackSeat]
+    updateContact(dt)
     if (phase === "play") {
       if (possession === "player") updatePlay(dt, elapsed)
-      else updateRobotPossession(dt, elapsed)
+      else {
+        if (playerDefense?.kind !== "block") tryContact(input, playerContact, robotContact, false)
+        if (phase === "play") updateRobotPossession(dt, elapsed)
+      }
     } else if (phase === "dunk") updateDunk(dt, elapsed)
     else if (phase === "flight") {
       if (possession === "player") {
