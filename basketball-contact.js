@@ -9,6 +9,12 @@ export const fallDuration = fallAirTime + fallGroundTime + standTime
 export const shoveDuration = 0.24
 const fallAxis = new Vector3()
 
+export function contactImpactAt(source, target, fallen, count) {
+  const a = source.root.position
+  const b = target.root.position
+  return { count, fallen, position: [(a.x + b.x) * 0.5, (a.y + b.y) * 0.5 + 1.25, (a.z + b.z) * 0.5] }
+}
+
 export function knockbackSpeed(player) {
   return player.fallen
     ? player.fallSpeed * (1 - MathUtils.smoothstep(fallDuration - player.stagger, 0, fallAirTime + 0.12))

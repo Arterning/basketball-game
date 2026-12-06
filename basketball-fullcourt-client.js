@@ -292,7 +292,7 @@ elements["full-rematch"].addEventListener("click", () => send({ type: "rematch" 
 elements["full-exit"].addEventListener("click", () => { send({ type: "leave" }); reset("已离开房间") })
 
 engine.onUpdate((dt) => {
-  if (lobby?.status === "finished" && snapshot) scene.frame(snapshot, lobby.slot, dt)
+  if (lobby?.status === "finished" && snapshot) scene.frame(snapshot, lobby.slot, dt, lobby.code)
   if (lobby?.status !== "playing" || !snapshot) {
     elements.meter.hidden = elements["dunk-hint"].hidden = true
     return
@@ -300,7 +300,7 @@ engine.onUpdate((dt) => {
   const { slot } = lobby
   const now = performance.now()
   if (input.pressed("camera")) setCameraMode(!firstPerson)
-  scene.frame(snapshot, slot, dt)
+  scene.frame(snapshot, slot, dt, lobby.code)
   const movement = scene.movementFor(input.move)
   const x = Math.round(movement.x * 1000) / 1000
   const z = Math.round(movement.y * 1000) / 1000

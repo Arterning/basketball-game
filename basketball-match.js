@@ -1,4 +1,4 @@
-import { applyContactPose, knockbackSpeed, contactReach, contactCooldown, fallDuration, shoveDuration } from "./basketball-contact.js"
+import { applyContactPose, contactImpactAt, knockbackSpeed, contactReach, contactCooldown, fallDuration, shoveDuration } from "./basketball-contact.js"
 import { applyDunkGrip, chooseDunkStyle, dunkLabel, dunkReleaseHeight } from "./basketball-dunk-pose.js"
 import { applyShotPose, shotBallPosition } from "./basketball-shot-pose.js"
 import { dribbleMoves } from "./basketball-dribble.js"
@@ -6,7 +6,8 @@ import * as THREE from "three"
 import { applyCourtSteps, runSpeed, sprintSpeed, strideRadiansPerMeter } from "./basketball-gait.js"
 import { court } from "./court.js"
 
-export function createBasketballMatch({ player, robot, ball, input, humanInputs, practice = false, onDunkImpact = () => {} }) {
+export function createBasketballMatch({ player, robot, ball, input, humanInputs, practice = false,
+  onDunkImpact = () => {}, onContactImpact = () => {} }) {
   const difficulties = {
     easy: { speed: 0.86, shotWindow: 1.25, height: 1, armLength: 1, blockStep: 0, guardGap: 1.02 },
     normal: { speed: 1.18, shotWindow: 1, height: 1, armLength: 1, blockStep: 0, guardGap: 0.91 },
@@ -128,6 +129,8 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
   const [playerContact, robotContact] = contactStates
   const contactDirection = new THREE.Vector3()
   let sprintTravel = 0
+  let contactCount = 0
+  let contactImpact = null
   let practiceSpot = null
   const space = () => practice ? Infinity : Math.hypot(player.root.position.x - robot.root.position.x, player.root.position.z - robot.root.position.z)
   const basketDistance = () => Math.hypot(player.root.position.x, player.root.position.z - court.rimZ)
@@ -181,6 +184,8 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
   }
 
   function startMatch(level = "normal", firstSeat = 0) {
+    contactCount = 0
+    contactImpact = null
     difficulty = difficulties[level] ?? difficulties.normal
     dunkReaction = dunkBlockDelay[level] ?? dunkBlockDelay.normal
     winner = null
@@ -1200,6 +1205,8 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
     target.stagger = target.fallen ? fallDuration : shoveDuration
     target.fallSpeed = 10.2 + (holding ? 1.45 * sprintTravel : 0)
     target.knockback.copy(knockback).divideScalar(gap)
+    contactImpact = contactImpactAt(source.actor, target.actor, target.fallen, ++contactCount)
+    onContactImpact(contactImpact)
     if (holding) sprintTravel = 0
 
     if (target === robotContact) {
@@ -1345,7 +1352,7 @@ export function createBasketballMatch({ player, robot, ball, input, humanInputs,
           progress: Math.min(1, charge / limit), quickStop, layup: basketDistance() < layupRange,
           contested: contest >= 0.18 }
     return {
-      phase, round, possession, attackSeat, winner, remaining, callout, dunkReady, meter,
+      phase, round, possession, attackSeat, winner, remaining, callout, dunkReady, meter, contactImpact,
       sprinting: phase === "play" && dash > 0,
       scores: humanInputs ? humanMakes.slice() : [makes, robotMakes],
       attempts: humanInputs ? humanAttempts.slice() : [attempts, 0],

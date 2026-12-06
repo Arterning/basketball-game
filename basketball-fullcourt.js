@@ -1,4 +1,4 @@
-import { applyContactPose, knockbackSpeed, contactReach, contactCooldown, fallDuration, shoveDuration } from "./basketball-contact.js"
+import { applyContactPose, contactImpactAt, knockbackSpeed, contactReach, contactCooldown, fallDuration, shoveDuration } from "./basketball-contact.js"
 import { applyDunkGrip, chooseDunkStyle, dunkLabel, dunkReleaseHeight } from "./basketball-dunk-pose.js"
 import { applyShotPose, shotBallPosition } from "./basketball-shot-pose.js"
 import { Vector3, Line3, MathUtils } from "three"
@@ -51,6 +51,8 @@ export function createFullcourt(actors, ballObject) {
   let teamNames = teams
   let winner = null
   let dunkImpact = null
+  const contactImpacts = []
+  let contactCount = 0
   let dunkCount = 0
   let callout = ""
   let pickupAfter = 0
@@ -518,7 +520,8 @@ export function createFullcourt(actors, ballObject) {
     callout = "拿到球权"
   }
 
-  function applyContact(attacker, defenderSlot, fallen) {
+  function applyContact(attackerSlot, defenderSlot, fallen) {
+    const attacker = players[attackerSlot]
     const defender = players[defenderSlot]
     attacker.contactCooldown = contactCooldown
     // Bots have to visibly plant and spread their arms before the stance can absorb a hit.
@@ -532,6 +535,9 @@ export function createFullcourt(actors, ballObject) {
     attacker.sprintTravel = attacker.sprintImpactTime = 0
     defender.sprintTravel = defender.sprintImpactTime = 0
     defender.knockback.subVectors(defender.actor.root.position, attacker.actor.root.position).setY(0).normalize()
+    contactImpacts.push({ ...contactImpactAt(attacker.actor, defender.actor, fallen, ++contactCount),
+      attacker: attackerSlot, defender: defenderSlot })
+    if (contactImpacts.length > 8) contactImpacts.shift()
     defender.quickStop = defender.botGather = false
     defender.shotFollow = 0
     defender.charge = defender.sprint = defender.swipe = defender.jump = defender.landingTime = defender.botDunkTiming = 0
@@ -568,7 +574,7 @@ export function createFullcourt(actors, ballObject) {
         nearest = gap
       }
       if (chosen >= 0 && (control || Math.random() < dt * (holding ? 0.52 : 0.33))) {
-        applyContact(player, chosen, control ? Boolean(direction) : Math.random() < 0.28)
+        applyContact(slot, chosen, control ? Boolean(direction) : Math.random() < 0.28)
       }
     }
   }
@@ -882,9 +888,14 @@ export function createFullcourt(actors, ballObject) {
   }
 
   return {
-    start(names = teams) { teamNames = names; scores = [0, 0]; winner = dunkImpact = null; dunkCount = 0; callout = ""; elapsed = state.nextScreenAt = 0; inboundTo(0) },
+    start(names = teams) {
+      teamNames = names; scores = [0, 0]; winner = dunkImpact = null; dunkCount = contactCount = 0
+      contactImpacts.length = 0
+      callout = ""; elapsed = state.nextScreenAt = 0
+      inboundTo(0)
+    },
     step, passTarget,
-    state: () => ({ scores, winner, dunkImpact, owner: state.owner, attackingTeam: state.attackingTeam, remaining, callout, inbounding: Boolean(restart), looseBall: !restart && state.flight?.kind === "loose", rebounding: state.flight?.kind === "rebound",
+    state: () => ({ scores, winner, dunkImpact, contactImpacts, owner: state.owner, attackingTeam: state.attackingTeam, remaining, callout, inbounding: Boolean(restart), looseBall: !restart && state.flight?.kind === "loose", rebounding: state.flight?.kind === "rebound",
       sprinting: players.map((player) => !restart && winner === null && player.sprint > 0),
       gathered: state.owner >= 0 && players[state.owner].gathered,
       dunkReady: state.owner >= 0 && canDunk(state.owner),

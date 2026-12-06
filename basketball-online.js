@@ -22,6 +22,7 @@ export function createOnlineRooms({ input, player, opponent, ball, movementFor, 
   const quaternion = new THREE.Quaternion()
   let appliedRound = ""
   let appliedEffect = 0
+  let appliedContact = 0
 
   function notify(next, message = "") {
     status = next
@@ -92,6 +93,7 @@ export function createOnlineRooms({ input, player, opponent, ball, movementFor, 
     deadline = 0
     appliedRound = ""
     appliedEffect = 0
+    appliedContact = 0
     rematchReady = false
   }
 
@@ -140,9 +142,12 @@ export function createOnlineRooms({ input, player, opponent, ball, movementFor, 
     flushInput()
 
     const impact = !snapped && snapshot.effect !== appliedEffect
+    const contact = state.contactImpact
+    const contactImpact = !snapped && contact?.count > appliedContact ? contact : null
+    appliedContact = contact?.count ?? 0
     appliedEffect = snapshot.effect
     appliedRound = round
-    return { state, defending, seat: membership.seat, snapped, impact }
+    return { state, defending, seat: membership.seat, snapped, impact, contactImpact }
   }
 
   return {

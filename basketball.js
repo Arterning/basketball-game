@@ -3,6 +3,7 @@ import { createBasketballMatch } from "./basketball-match.js"
 import { createOnlineRooms } from "./basketball-online.js"
 import { createEngine } from "./engine/engine.js"
 import { createDunkEffects } from "./basketball-dunk-effects.js"
+import { createContactEffects } from "./basketball-contact-effects.js"
 import { createSprintEffects } from "./basketball-sprint-effects.js"
 import { createInput } from "./engine/input.js"
 import { buildCourt, court, makeBall, makePlayer } from "./court.js"
@@ -45,16 +46,21 @@ const look = new THREE.Vector3()
 let firstPerson = false
 let cameraChanged = true
 const dunkEffects = createDunkEffects(engine)
+const contactEffects = createContactEffects(engine)
 const sprintEffects = createSprintEffects(engine)
 function playDunkImpact() {
   dunkEffects.impact(rim, firstPerson ? 0.04 : 0.13)
 }
+function playContactImpact(event) {
+  contactEffects.impact(event, { shakeScale: firstPerson ? 0.32 : 1 })
+}
 
 const matchInput = Object.create(input)
 matchInput.move = new THREE.Vector2()
-const match = createBasketballMatch({ player, robot, ball, input: matchInput, practice, onDunkImpact: playDunkImpact })
+const match = createBasketballMatch({ player, robot, ball, input: matchInput, practice,
+  onDunkImpact: playDunkImpact, onContactImpact: playContactImpact })
 const cameraMove = new THREE.Vector2()
-const immediateKeys = new Set(["Space", "KeyJ", "KeyK", "TouchBetween", "TouchSpin"])
+const immediateKeys = new Set(["Space", "KeyJ", "KeyK", "KeyB", "TouchBetween", "TouchSpin", "TouchContact"])
 
 function movementFor(defending) {
   if (!firstPerson || !defending) return input.move
@@ -101,6 +107,7 @@ function setCameraMode(useFirstPerson) {
 
 function updateCamera(dt, defending, opponentView) {
   dunkEffects.removeCameraShake(engine.camera)
+  contactEffects.removeCameraShake(engine.camera)
   const position = player.root.position
   const portrait = engine.camera.aspect < 0.85
   if (firstPerson) {
@@ -125,6 +132,7 @@ function updateCamera(dt, defending, opponentView) {
   }
   engine.camera.lookAt(look)
   dunkEffects.shakeCamera(engine.camera, dt)
+  contactEffects.shakeCamera(engine.camera, dt)
   cameraChanged = false
 }
 
@@ -312,6 +320,7 @@ engine.onUpdate((dt, elapsed) => {
     seat = frame.seat
     snapped = frame.snapped
     if (frame.impact) playDunkImpact()
+    if (frame.contactImpact) playContactImpact(frame.contactImpact)
     if (state.winner !== null) {
       ui["menu-title"].textContent = state.winner === seat ? "你赢了！" : "对手获胜"
       ui.summary.textContent = "最终比分  " + state.scores[seat] + " : " + state.scores[1 - seat]

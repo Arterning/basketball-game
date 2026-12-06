@@ -6,11 +6,13 @@ import { buildThemedFloor, courtThemes, isCourtTheme } from "./basketball-court-
 import { createSprintEffects } from "./basketball-sprint-effects.js"
 import { createCrowd } from "./basketball-crowd.js"
 import { createDunkEffects } from "./basketball-dunk-effects.js"
+import { createContactEffects } from "./basketball-contact-effects.js"
 
 export const fullcourtThirdPersonFov = 48
 
 export function createFullcourtScene(engine) {
   const dunkEffects = createDunkEffects(engine)
+  const contactEffects = createContactEffects(engine)
   const crowd = createCrowd(engine)
   const sprintEffects = createSprintEffects(engine, 480)
   const rims = teams.map((_, team) => new THREE.Vector3(0, court.rimY, basketZ(team)))
@@ -57,7 +59,9 @@ export function createFullcourtScene(engine) {
   const localBall = new THREE.Vector3()
   const localPrevious = new THREE.Vector3()
   let matchId
+  let matchRoom
   let shownDunk = 0
+  let shownContact = 0
   let previousScore = 0
 
   const themedFloors = new Map()
@@ -99,10 +103,11 @@ export function createFullcourtScene(engine) {
   }
   setTeams(["default", "default"])
 
-  function frame(snapshot, slot, dt) {
+  function frame(snapshot, slot, dt, room) {
     if (!snapshot || slot < 0) return
-    const first = snapshot.matchId !== matchId
+    const first = snapshot.matchId !== matchId || room !== matchRoom
     matchId = snapshot.matchId
+    matchRoom = room
     const blend = first ? 1 : 1 - Math.exp(-24 * dt)
     actors.forEach((actor, index) => {
       const packed = snapshot.poses[index]
@@ -140,6 +145,16 @@ export function createFullcourtScene(engine) {
     const side = team === 0 ? 1 : -1
     const actor = actors[slot]
     const player = actor.root.position
+    const contactImpacts = snapshot.state.contactImpacts ?? []
+    if (first) shownContact = contactImpacts.at(-1)?.count ?? 0
+    else for (const event of contactImpacts) {
+      if (event.count <= shownContact) continue
+      shownContact = event.count
+      const local = event.attacker === slot || event.defender === slot
+      const distance = Math.hypot(player.x - event.position[0], player.z - event.position[2])
+      const level = local ? 1 : 0.56 * Math.max(0, 1 - distance / 9)
+      contactEffects.impact(event, { level, shakeScale: local ? (firstPerson ? 0.32 : 1) : 0 })
+    }
     const snapCamera = first || cameraChanged || slot !== cameraSlot
     if (snapCamera) forward.set(0, 0, -side)
     if (firstPerson) {
@@ -171,6 +186,7 @@ export function createFullcourtScene(engine) {
     engine.camera.position.copy(cameraPosition)
     engine.camera.lookAt(look)
     dunkEffects.shakeCamera(engine.camera, dt)
+    contactEffects.shakeCamera(engine.camera, dt)
     cameraChanged = false
     cameraSlot = slot
   }
