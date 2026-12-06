@@ -106,8 +106,8 @@ export function buildCourt(scene, { fullHalf = false, lighting = true } = {}) {
   return { net, dunkZone: zone, paint }
 }
 
-function joint(parent, x, y, z = 0) {
-  const object = new THREE.Group()
+function joint(parent, x, y, z = 0, Joint = THREE.Group) {
+  const object = new Joint()
   object.position.set(x, y, z)
   parent.add(object)
   return object
@@ -124,6 +124,61 @@ function profile(parent, material, x, y, z, points, depth) {
   const object = mesh(parent, geometry, material, x, y, z)
   object.scale.z = depth
   return object
+}
+
+const armMeshes = new Map()
+const shoulderX = 0.249
+const shoulderY = 1.357
+
+function armGeometry(side) {
+  if (armMeshes.has(side)) return armMeshes.get(side)
+  // Height from shoulder, cross-section, center offsets, and joint weights.
+  const rings = [
+    [0.081, 0.002, 0.002, -0.070, 0, 0, 1, 0.02],
+    [0.066, 0.044, 0.049, -0.046, 0, 0, 1, 0.14],
+    [0.040, 0.068, 0.065, -0.026, 0, 0, 1, 0.32],
+    [0.009, 0.075, 0.070, -0.009, 0, 0, 1, 0.59],
+    [-0.030, 0.071, 0.067, 0, 0, 0, 1, 0.87],
+    [-0.079, 0.064, 0.063, 0, 0, 0, 1, 1],
+    [-0.135, 0.060, 0.059, 0, 0, 1, 2, 0],
+    [-0.195, 0.049, 0.052, 0, 0, 1, 2, 0.12],
+    [-0.240, 0.044, 0.047, 0, 0, 1, 2, 0.39],
+    [-0.269, 0.044, 0.046, 0, 0, 1, 2, 0.65],
+    [-0.308, 0.049, 0.050, 0, 0.002, 1, 2, 0.94],
+    [-0.353, 0.051, 0.049, 0, 0.004, 2, 3, 0],
+    [-0.420, 0.040, 0.040, 0, 0.007, 2, 3, 0.03],
+    [-0.477, 0.028, 0.030, 0, 0.010, 2, 3, 0.24],
+    [-0.503, 0.030, 0.029, 0, 0.011, 2, 3, 0.62],
+    [-0.532, 0.041, 0.030, 0, 0.011, 2, 3, 0.97],
+    [-0.567, 0.038, 0.025, 0, 0.011, 2, 3, 1],
+    [-0.596, 0.023, 0.018, 0, 0.011, 2, 3, 1],
+    [-0.606, 0.002, 0.002, 0, 0.011, 2, 3, 1],
+  ]
+  const slices = 12
+  const positions = [], indices = [], joints = [], weights = []
+  rings.forEach(([y, width, depth, inset, z, upperJoint, lowerJoint, blend], row) => {
+    for (let slice = 0; slice < slices; slice++) {
+      const angle = slice / slices * Math.PI * 2
+      positions.push(side * (shoulderX + inset) + width * Math.cos(angle), shoulderY + y, z + depth * Math.sin(angle))
+      joints.push(upperJoint, lowerJoint, 0, 0)
+      weights.push(1 - blend, blend, 0, 0)
+      if (row === rings.length - 1) continue
+      const a = row * slices + slice
+      const b = row * slices + (slice + 1) % slices
+      indices.push(a, b, a + slices, b, b + slices, a + slices)
+    }
+  })
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(joints, 4))
+  geometry.setAttribute("skinWeight", new THREE.Float32BufferAttribute(weights, 4))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  const sleeve = 3 * slices * 6
+  geometry.addGroup(0, sleeve, 0)
+  geometry.addGroup(sleeve, indices.length - sleeve, 1)
+  armMeshes.set(side, geometry)
+  return geometry
 }
 
 function jerseyNumber(parent) {
@@ -198,7 +253,8 @@ export function makePlayer(scene, robot, { opponent = false, decorate = true, te
   const shoes = matte(robot ? "#243039" : "#e8e9dd")
   const sole = matte("#c4c8bf")
   const tag = new THREE.MeshBasicMaterial({ color: "#75d7ff" })
-  const jersey = [[0, 0], [0.20, 0], [0.211, 0.10], [0.235, 0.25], [0.27, 0.41], [0.247, 0.49], [0.105, 0.53], [0, 0.53]]
+  const jersey = [[0, 0], [0.20, 0], [0.211, 0.10], [0.235, 0.25], [0.263, 0.37],
+    [0.268, 0.419], [0.262, 0.461], [0.247, 0.49], [0.205, 0.514], [0.105, 0.53], [0, 0.53]]
   profile(torso, uniform, 0, 0.88, 0, jersey, 0.61)
   profile(torso, trim, 0, 0.88, 0, [[0.202, 0], [0.205, 0.035]], 0.63)
   if (teamJersey) {
@@ -225,14 +281,18 @@ export function makePlayer(scene, robot, { opponent = false, decorate = true, te
 
   const arms = [], elbows = [], legs = [], knees = [], feet = [], hands = []
   for (const side of [-1, 1]) {
-    const arm = joint(torso, side * 0.249, 1.357)
-    oval(arm, trim, 0, -0.015, 0, 0.083, 0.082, 0.079)
-    oval(arm, skin, 0, -0.128, 0, 0.063, 0.158, 0.067)
-    const elbow = joint(arm, 0, -0.255)
-    oval(elbow, skin, 0, -0.105, 0, 0.052, 0.144, 0.055)
-    const hand = joint(elbow, 0, -0.247, 0.011)
-    oval(hand, skin, 0, -0.029, 0, 0.048, 0.072, 0.031)
-    oval(hand, skin, -side * 0.037, -0.013, 0.019, 0.020, 0.041, 0.019)
+    const arm = joint(torso, side * shoulderX, shoulderY, 0, THREE.Bone)
+    const elbow = joint(arm, 0, -0.255, 0, THREE.Bone)
+    const hand = joint(elbow, 0, -0.247, 0.011, THREE.Bone)
+    if (decorate) {
+      const upperBody = joint(torso, 0, 0, 0, THREE.Bone)
+      const skinMesh = new THREE.SkinnedMesh(armGeometry(side), [uniform, skin])
+      torso.add(skinMesh)
+      root.updateMatrixWorld(true)
+      skinMesh.bind(new THREE.Skeleton([upperBody, arm, elbow, hand]))
+      skinMesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(side * shoulderX, shoulderY, 0), 0.83)
+      oval(hand, skin, -side * 0.033, -0.017, 0.016, 0.019, 0.037, 0.019)
+    }
 
     const leg = joint(rig, side * 0.115, 0.90)
     profile(leg, shorts, 0, 0, 0, [[0.112, -0.34], [0.121, -0.29], [0.133, -0.04], [0.128, 0.025]], 0.92)
