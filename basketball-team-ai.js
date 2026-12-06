@@ -1,3 +1,4 @@
+import { Vector3 } from "three"
 import { court } from "./court.js"
 
 export const positions = ["控卫 PG", "分卫 SG", "小前锋 SF", "大前锋 PF", "中锋 C"]
@@ -78,6 +79,85 @@ export function dunkPressure(players, slot) {
   return pressure
 }
 
+export function updatePickAndRoll(state, dt, elapsed) {
+  const { players, owner } = state
+  const handler = players[owner]
+  const play = state.pickAndRoll
+  if (!handler || (play && play.handler !== owner)) {
+    state.pickAndRoll = null
+    return
+  }
+
+  const team = teamOf(owner)
+  const forward = team === 0 ? -1 : 1
+  const hoop = basketZ(team)
+  const position = handler.actor.root.position
+  const range = Math.hypot(position.x, position.z - hoop)
+  if (play) {
+    const screener = players[play.screener]
+    if (screener.human || screener.stagger || screener.jump || handler.stagger ||
+        handler.charge || handler.gathered || elapsed >= play.expires) {
+      state.pickAndRoll = null
+      return
+    }
+    if (play.phase === "roll") return
+    const defender = players[play.defender].actor.root.position
+    if (play.phase === "approach") {
+      if (Math.hypot(defender.x - position.x, defender.z - position.z) > 2.8) {
+        state.pickAndRoll = null
+        return
+      }
+      const x = Math.max(-5.9, Math.min(5.9, defender.x + play.side * 0.77))
+      play.spot.lerp(play.target.set(x, 0, defender.z - forward * 0.18), Math.min(1, dt * 8))
+      if (screener.actor.root.position.distanceToSquared(play.spot) < 0.24 ** 2) {
+        play.phase = "screen"
+        play.plantedAt = elapsed
+        play.expires = elapsed + 1.05
+      }
+    } else if ((elapsed - play.plantedAt > 0.18 && (position.z - play.spot.z) * forward > 0.48) ||
+        elapsed - play.plantedAt > 0.95) {
+      play.phase = "roll"
+      play.expires = elapsed + 1.4
+    }
+    return
+  }
+
+  if (elapsed < state.nextScreenAt || handler.heldFor < 0.25 || handler.charge || handler.gathered ||
+      handler.stagger || handler.sprint || range < 3.6 || range > 9 || position.z * forward < 2.8) return
+  let defender = -1
+  let defenderGap = 2.25
+  for (const [index, opponent] of players.entries()) {
+    if (teamOf(index) === team || opponent.stagger || opponent.jump) continue
+    const other = opponent.actor.root.position
+    const gap = Math.hypot(other.x - position.x, other.z - position.z)
+    if (gap < defenderGap && (other.z - position.z) * forward > -0.65) {
+      defender = index
+      defenderGap = gap
+    }
+  }
+  if (defender < 0) return
+
+  let screener = -1
+  let screenerGap = 5.5
+  const mark = players[defender].actor.root.position
+  for (const [index, teammate] of players.entries()) {
+    if (index === owner || teamOf(index) !== team || index % positions.length < 3 ||
+        teammate.human || teammate.stagger || teammate.jump || teammate.shotFollow) continue
+    const gap = teammate.actor.root.position.distanceTo(mark)
+    if (gap < screenerGap) {
+      screener = index
+      screenerGap = gap
+    }
+  }
+  if (screener < 0) return
+  const side = Math.abs(position.x) > 4 ? -Math.sign(position.x)
+    : Math.sign(players[screener].actor.root.position.x - mark.x) || 1
+  state.pickAndRoll = { handler: owner, screener, defender, side, phase: "approach",
+    spot: new Vector3(mark.x + side * 0.77, 0, mark.z - forward * 0.18),
+    target: new Vector3(), expires: elapsed + 2.9 }
+  state.nextScreenAt = elapsed + 5
+}
+
 export function teamAI(state, player, slot, aim, dt, elapsed) {
   const { players, owner, ball, attackingTeam, flight } = state
   const team = teamOf(slot)
@@ -87,6 +167,7 @@ export function teamAI(state, player, slot, aim, dt, elapsed) {
   const position = player.actor.root.position
   const hoop = basketZ(team)
   const distance = Math.hypot(position.x, position.z - hoop)
+  const play = state.pickAndRoll
 
   if (owner === slot) {
     if (inFullcourtDunkZone(position, team)) {
@@ -94,6 +175,12 @@ export function teamAI(state, player, slot, aim, dt, elapsed) {
       if (player.heldFor > 0.24 && dunkPressure(players, slot) < 1.45) return "dunk"
       if (player.heldFor > 0.72) return "shoot"
       if (player.heldFor > 0.34) return "pass"
+      return
+    }
+    if (play?.handler === slot && play.phase !== "roll") {
+      const x = play.spot.x + play.side * 1.05
+      const pastScreen = Math.abs(position.x - x) < 0.78
+      aim.set(x, 0, play.spot.z + direction * (play.phase === "screen" && pastScreen ? 1.9 : -0.77))
       return
     }
     player.botPlansThree ??= Math.random() < threePointPlayChances[role]
@@ -174,6 +261,14 @@ export function teamAI(state, player, slot, aim, dt, elapsed) {
   }
   if (flight?.kind === "pass" && flight.receiver === slot) {
     aim.copy(flight.target)
+    return
+  }
+  if (!flight && play?.screener === slot && play.handler === owner) {
+    if (play.phase === "roll") {
+      aim.set(play.side * 0.95, 0, hoop - direction * 0.95)
+      return
+    }
+    aim.copy(play.phase === "screen" ? position : play.spot)
     return
   }
   if (owner < 0 && (!flight || flight.kind === "loose" || flight.kind === "shot" || flight.kind === "rebound")) {

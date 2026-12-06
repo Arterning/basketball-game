@@ -4,7 +4,7 @@ import { applyShotPose, shotBallPosition } from "./basketball-shot-pose.js"
 import { Vector3, Line3, MathUtils } from "three"
 import { court } from "./court.js"
 import { applyCourtSteps, runSpeed, sprintSpeed, strideRadiansPerMeter } from "./basketball-gait.js"
-import { positions, teams, roleFor, heightScaleFor, fullLength, basketZ, teamOf, teamAI, formationSpot, inFullcourtDunkZone, botShotChance, dunkPressure, nearestDefenderGap, inBotThreePointRange } from "./basketball-team-ai.js"
+import { positions, teams, roleFor, heightScaleFor, fullLength, basketZ, teamOf, teamAI, formationSpot, inFullcourtDunkZone, botShotChance, dunkPressure, nearestDefenderGap, inBotThreePointRange, updatePickAndRoll } from "./basketball-team-ai.js"
 
 import { dribbleMoves } from "./basketball-dribble.js"
 
@@ -44,7 +44,7 @@ export function createFullcourt(actors, ballObject) {
   }))
   actors.forEach((actor, slot) => { actor.root.scale.y = heightScaleFor(slot) })
   const ball = ballObject.position
-  const state = { players, ball, owner: -1, flight: null, attackingTeam: 0 }
+  const state = { players, ball, owner: -1, flight: null, attackingTeam: 0, pickAndRoll: null, nextScreenAt: 0 }
   let elapsed = 0
   let remaining = 24
   let scores = [0, 0]
@@ -58,6 +58,7 @@ export function createFullcourt(actors, ballObject) {
   let restart = null
 
   function acquire(slot) {
+    state.pickAndRoll = null
     state.owner = slot
     state.attackingTeam = teamOf(slot)
     state.flight = null
@@ -127,7 +128,12 @@ export function createFullcourt(actors, ballObject) {
       const arcDistance = Math.hypot(end.x, end.z - basketZ(team))
       const openThree = !players[slot].human && open > 1.65 && lane > 0.85 &&
         inBotThreePointRange(arcDistance)
-      const score = alignment * 4 + lane * 1.15 + open * 0.55 - distance * 0.14 + humanBonus + (openThree ? 1.65 : 0)
+      const play = state.pickAndRoll
+      const openRoll = play?.handler === slot && play.phase === "roll" && play.screener === index &&
+        !candidate.stagger && open > 1.2 && lane > 0.85 && distance < 7 &&
+        Math.abs(end.z - basketZ(team)) + 0.85 < Math.abs(origin.z - basketZ(team))
+      const score = alignment * 4 + lane * 1.15 + open * 0.55 - distance * 0.14 + humanBonus +
+        (openThree ? 1.65 : 0) + (openRoll ? 2.8 : 0)
       if (score > best) { best = score; selected = index }
     }
     return selected
@@ -143,7 +149,7 @@ export function createFullcourt(actors, ballObject) {
     destination.y = 1.24
     state.flight = { kind: "pass", origin: ball.clone(), target: destination, duration, time: 0, slot, receiver }
     state.owner = -1
-    callout = "传球"
+    callout = state.pickAndRoll?.phase === "roll" && state.pickAndRoll.screener === receiver ? "传给顺下队友" : "传球"
   }
 
   function shotWindow(slot, distance, planarPressure = false) {
@@ -573,6 +579,7 @@ export function createFullcourt(actors, ballObject) {
     const holding = state.owner === slot
     const guard = defending && player.bracing
     const dunk = state.flight?.kind === "dunk" && state.flight.slot === slot ? state.flight : null
+    const screening = isScreening(slot)
     const speed = velocity.length()
     const braking = holding && player.quickStop ? 1 - MathUtils.smoothstep(player.charge, 0.06, 0.21) : 0
     const fakeLift = holding && player.fake > 0 ? Math.sin(Math.PI * (1 - player.fake / fakeDuration)) : 0
@@ -591,7 +598,8 @@ export function createFullcourt(actors, ballObject) {
     }
     actor.rig.rotation.set(0, 0, 0)
     const hoop = basketZ(teamOf(slot))
-    const focus = dunk ? dunk.target : recoveringFromShot(player, slot) ? target.set(0, 0, hoop)
+    const focus = dunk ? dunk.target : screening ? players[state.pickAndRoll.handler].actor.root.position
+      : recoveringFromShot(player, slot) ? target.set(0, 0, hoop)
       : state.flight?.kind === "rebound" ? ball : restart?.inbounder === slot && restart.stage === "hold" ? restart.outlet : defending ? ball : velocity.lengthSq() > 0.4 && !player.charge ? target.copy(actor.root.position).add(velocity)
       : target.set(0, 0, hoop)
     const dx = focus.x - actor.root.position.x
@@ -642,6 +650,12 @@ export function createFullcourt(actors, ballObject) {
       actor.legs[index].rotation.set(dunk ? -0.64 : -0.22, 0, side * (defending ? 0.22 : 0.10))
       actor.knees[index].rotation.set(dunk ? 1.02 : 0.50 + braking * 0.60, 0, 0)
       actor.feet[index].rotation.set(-0.28, 0, 0)
+      if (screening) {
+        arm.rotation.set(-0.48, 0, side * 0.13)
+        actor.elbows[index].rotation.x = -1.08
+        actor.legs[index].rotation.set(-0.52, 0, side * 0.29)
+        actor.knees[index].rotation.x = 0.90
+      }
     }
     if (player.shotFollow > 0 && !player.stagger) {
       const release = 1 - player.shotFollow / shotFollowTime
@@ -658,7 +672,7 @@ export function createFullcourt(actors, ballObject) {
       applyDunkGrip(actor, dunk.style, dunk.origin, dunk.target, Math.min(1, (dunk.time + dt) / dunkRelease),
         holdingBall ? dunk.grip : null, follow)
     }
-    if (speed > 0.23 && !dunk && !player.jump && !player.landingTime && !(player.stagger && player.fallen)) {
+    if (speed > 0.23 && !screening && !dunk && !player.jump && !player.landingTime && !(player.stagger && player.fallen)) {
       const speedBlend = MathUtils.smoothstep(speed, runSpeed, sprintSpeed)
       player.stride += speed * dt * strideRadiansPerMeter / (1.12 + speedBlend * 0.22)
       applyCourtSteps(actor, velocity, player.stride, defending, {
@@ -668,6 +682,11 @@ export function createFullcourt(actors, ballObject) {
     }
   }
   const downArm = new Vector3(0, -1, 0)
+
+  function isScreening(slot) {
+    const play = state.pickAndRoll
+    return play?.phase === "screen" && play.screener === slot && play.handler === state.owner
+  }
 
   function step(dt, controls) {
     if (winner !== null) return
@@ -698,6 +717,14 @@ export function createFullcourt(actors, ballObject) {
       if (!player.bracing) player.braceTime = 0
     }
     if (!restart) resolveContact(controls, dt)
+    const previousScreenPhase = state.pickAndRoll?.phase
+    if (restart) state.pickAndRoll = null
+    else updatePickAndRoll(state, dt, elapsed)
+    const play = state.pickAndRoll
+    if (play?.phase !== previousScreenPhase) {
+      if (play?.phase === "screen") callout = "队友掩护"
+      if (play?.phase === "roll") callout = "队友顺下"
+    }
     for (const [slot, player] of players.entries()) {
       const control = controls[slot]
       const position = player.actor.root.position
@@ -724,10 +751,16 @@ export function createFullcourt(actors, ballObject) {
         player.velocity.set(0, 0, 0)
         continue
       }
-      const decision = control ? null : holding && player.botGather ? "shoot" : holding && player.botDunkTiming ? "dunk" : holding && player.gathered
+      const roller = play?.phase === "roll" ? players[play.screener].actor.root.position : null
+      const hoop = basketZ(teamOf(slot))
+      const rollPass = !control && holding && !player.charge && roller &&
+        Math.abs(roller.z - hoop) + 0.85 < Math.abs(position.z - hoop) &&
+        roller.distanceToSquared(position) < 6 ** 2 &&
+        nearestDefenderGap(players, play.screener) > 1.35 && passTarget(slot) === play.screener
+      const decision = control ? null : rollPass ? "pass" : holding && player.botGather ? "shoot" : holding && player.botDunkTiming ? "dunk" : holding && player.gathered
         ? (passTarget(slot) >= 0 ? "pass" : "shoot")
         : teamAI(state, player, slot, target, dt, elapsed)
-      if (!control && holding && (player.gathered || player.botDunkTiming || decision === "shoot")) target.copy(position)
+      if (!control && holding && (player.gathered || player.botDunkTiming || decision === "shoot" || rollPass)) target.copy(position)
       if (control) player.velocity.set(control.x, 0, control.z).clampLength(0, 1)
       else player.velocity.subVectors(target, position).setY(0).clampLength(0, 1)
       const speedFactor = roleFor(slot).speed * fullcourtPace
@@ -814,7 +847,7 @@ export function createFullcourt(actors, ballObject) {
         position.z = MathUtils.lerp(dunk.start.z, dunk.landing.z, lift)
       } else position.addScaledVector(player.velocity, dt)
       for (const [index, other] of players.entries()) {
-        if (slot === index || dunk || (state.owner === slot && player.gathered)) continue
+        if (slot === index || dunk || isScreening(slot) || (state.owner === slot && player.gathered && !isScreening(index))) continue
         const obstacle = other.actor.root.position
         target.subVectors(position, obstacle).setY(0)
         if (target.lengthSq() < 0.74 ** 2 && target.lengthSq() > 0.000001) {
@@ -849,7 +882,7 @@ export function createFullcourt(actors, ballObject) {
   }
 
   return {
-    start(names = teams) { teamNames = names; scores = [0, 0]; winner = dunkImpact = null; dunkCount = 0; callout = ""; elapsed = 0; inboundTo(0) },
+    start(names = teams) { teamNames = names; scores = [0, 0]; winner = dunkImpact = null; dunkCount = 0; callout = ""; elapsed = state.nextScreenAt = 0; inboundTo(0) },
     step, passTarget,
     state: () => ({ scores, winner, dunkImpact, owner: state.owner, attackingTeam: state.attackingTeam, remaining, callout, inbounding: Boolean(restart), looseBall: !restart && state.flight?.kind === "loose", rebounding: state.flight?.kind === "rebound",
       sprinting: players.map((player) => !restart && winner === null && player.sprint > 0),
