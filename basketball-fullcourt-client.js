@@ -2,32 +2,56 @@ import { createEngine } from "./engine/engine.js"
 import { createInput } from "./engine/input.js"
 import { fullActions, fullHeldSkills } from "./basketball-fullcourt.js"
 import { courtThemes } from "./basketball-court-themes.js"
-import { createFullcourtScene } from "./basketball-fullcourt-scene.js"
+import { createFullcourtScene, fullcourtThirdPersonFov } from "./basketball-fullcourt-scene.js"
 import { positions, teams, teamOf, roleFor } from "./basketball-team-ai.js"
 
 const elements = Object.fromEntries([
   "arena", "menu", "camera-options", "first-person", "third-person", "full-status", "full-entry", "full-lobby", "full-create", "full-reopen", "full-join", "full-code",
   "full-invite", "full-court-theme", "full-home-team", "full-away-team", "home-team-name", "away-team-name", "full-copy", "full-roster", "full-start", "full-rematch", "full-exit",
   "blue-score", "red-score", "clock", "role", "play-state", "callout", "dunk-hint", "meter", "meter-label", "needle", "full-touch-steal", "full-touch-spin",
+  "full-menu-music", "full-game-music",
 ].map((id) => [id, document.getElementById(id)]))
 const score = document.querySelector(".scoreboard")
 const green = elements.meter.querySelector(".green")
-const backgroundMusic = new Audio("./assets/music1.mp4")
+const musicPickers = [elements["full-menu-music"], elements["full-game-music"]]
+const musicTracks = new Map([["music1", "./assets/music1.mp4"]])
+const musicKey = "basketball.fullcourt.music"
+const backgroundMusic = new Audio()
 backgroundMusic.loop = true
 backgroundMusic.volume = 0.35
-backgroundMusic.preload = "auto"
-function startBackgroundMusic() {
-  backgroundMusic.play().then(() => {
-    document.removeEventListener("pointerdown", startBackgroundMusic)
-    document.removeEventListener("keydown", startBackgroundMusic)
-  }).catch(() => {})
+backgroundMusic.preload = "none"
+let musicChoice = "music1"
+try {
+  const saved = localStorage.getItem(musicKey)
+  if (saved === "off" || musicTracks.has(saved)) musicChoice = saved
+} catch {}
+
+function playBackgroundMusic(event) {
+  const track = musicTracks.get(musicChoice)
+  if (!track || event?.target?.closest?.(".full-music-setting")) return
+  if (backgroundMusic.getAttribute("src") !== track) backgroundMusic.src = track
+  if (backgroundMusic.paused) backgroundMusic.play().catch(() => {})
 }
-document.addEventListener("pointerdown", startBackgroundMusic)
-document.addEventListener("keydown", startBackgroundMusic)
+
+for (const picker of musicPickers) {
+  picker.value = musicChoice
+  const stopGameInput = (event) => event.stopPropagation()
+  picker.addEventListener("keydown", stopGameInput)
+  picker.addEventListener("keyup", stopGameInput)
+  picker.addEventListener("change", () => {
+    musicChoice = picker.value
+    for (const select of musicPickers) select.value = musicChoice
+    try { localStorage.setItem(musicKey, musicChoice) } catch {}
+    if (musicChoice === "off") backgroundMusic.pause()
+    else playBackgroundMusic()
+  })
+}
+document.addEventListener("pointerdown", playBackgroundMusic)
+document.addEventListener("keydown", playBackgroundMusic)
 const endpoint = new URL("/rooms", location.href)
 endpoint.protocol = location.protocol === "https:" ? "wss:" : "ws:"
 const engine = createEngine({
-  container: elements.arena, background: "#243743", fov: 53, shadows: false, maxPixelRatio: 1.5,
+  container: elements.arena, background: "#243743", fov: fullcourtThirdPersonFov, shadows: false, maxPixelRatio: 1.5,
   cameraPosition: [9, 14, 16], lookAt: [0, 0, 0], fog: { near: 29, far: 68 },
 })
 const scene = createFullcourtScene(engine)

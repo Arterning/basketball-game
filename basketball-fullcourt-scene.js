@@ -7,6 +7,8 @@ import { createSprintEffects } from "./basketball-sprint-effects.js"
 import { createCrowd } from "./basketball-crowd.js"
 import { createDunkEffects } from "./basketball-dunk-effects.js"
 
+export const fullcourtThirdPersonFov = 48
+
 export function createFullcourtScene(engine) {
   const dunkEffects = createDunkEffects(engine)
   const crowd = createCrowd(engine)
@@ -159,8 +161,10 @@ export function createFullcourtScene(engine) {
       const aimHeight = defending && holder ? focus.y + 1.3 * holder.root.scale.y : focus.y
       look.y += 3 * THREE.MathUtils.clamp((aimHeight - cameraPosition.y) / Math.max(0.55, distance) * 0.72 - 0.16, -0.35, 1.8)
     } else {
-      cameraTarget.set(player.x * 0.54, 10.5, player.z + 9 * side)
-      look.set(player.x * 0.54, 0.4, player.z - 3.5 * side)
+      const portrait = engine.camera.aspect < 0.85
+      const focusX = player.x * 0.72
+      cameraTarget.set(focusX, portrait ? 8.5 : 6.9, player.z + (portrait ? 10.5 : 8.6) * side)
+      look.set(focusX, 0.85, player.z - 3.5 * side)
       cameraPosition.lerp(cameraTarget, snapCamera ? 1 : 1 - Math.exp(-6 * dt))
       forward.set(0, 0, -side)
     }
@@ -175,7 +179,7 @@ export function createFullcourtScene(engine) {
     if (enabled === firstPerson) return
     firstPerson = enabled
     cameraChanged = true
-    engine.camera.fov = enabled ? 72 : 53
+    engine.camera.fov = enabled ? 72 : fullcourtThirdPersonFov
     engine.camera.near = enabled ? 0.06 : 0.1
     engine.camera.updateProjectionMatrix()
   }

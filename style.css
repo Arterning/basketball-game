@@ -97,6 +97,22 @@ kbd { background: #151e27; border: 1px solid #64727d; padding: 2px 5px; border-r
 }
 #camera-options button { padding: 6px 10px; font-size: 12px; background: transparent; color: #fff7e9; }
 #camera-options button[aria-pressed="true"] { background: #ffbc73; color: #17130e; }
+#camera-options .full-music-setting {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-inline: 6px 2px;
+  font-size: 12px;
+}
+#camera-options .full-music-setting select {
+  max-width: 110px;
+  padding: 4px;
+  font: inherit;
+  border: 1px solid #52616b;
+  border-radius: 6px;
+  background: #151e27;
+  color: inherit;
+}
 @media (pointer: coarse) {
   #camera-options { bottom: max(72px, calc(env(safe-area-inset-bottom) + 64px)); }
 }
